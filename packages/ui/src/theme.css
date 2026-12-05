@@ -1,0 +1,9 @@
+/* Platform design tokens shared by the dashboard and platform pages. Import after "tailwindcss". */
+@source "./";
+@theme {
+  --color-ink: #1d1c21;
+  --color-paper: #f6f5f2;
+  --color-line: #e3e1dc;
+  --color-accent: #0f766e;
+  --font-sans: "Inter", system-ui, sans-serif;
+}

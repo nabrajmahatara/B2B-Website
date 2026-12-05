@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest';
+import { contrastRatio, parseMoney, resolveLiveTheme, subdomainFromHost, subdomainSchema } from './index';
+
+const t = (id: string, schedule: { start: string; end: string } | null) => ({ id, schedule });
+const themes = [t('default', null), t('winter', { start: '12-01', end: '02-28' }), t('xmas', { start: '12-20', end: '12-26' })];
+const auto = { theme_mode: 'automatic' as const, active_theme_id: 'default' };
+
+describe('resolveLiveTheme', () => {
+  it('manual mode ignores schedules', () => expect(resolveLiveTheme(themes, { ...auto, theme_mode: 'manual' }, '12-24')?.id).toBe('default'));
+  it('shortest matching window wins', () => expect(resolveLiveTheme(themes, auto, '12-24')?.id).toBe('xmas'));
+  it('windows wrap over New Year', () => expect(resolveLiveTheme(themes, auto, '01-15')?.id).toBe('winter'));
+  it('falls back to the selected theme', () => expect(resolveLiveTheme(themes, auto, '07-01')?.id).toBe('default'));
+});
+
+describe('helpers', () => {
+  it('parses money to minor units', () => {
+    expect(parseMoney('12.5')).toBe(1250);
+    expect(parseMoney('0.05')).toBe(5);
+    expect(parseMoney('1.234')).toBeNull();
+    expect(parseMoney('-1')).toBeNull();
+  });
+  it('extracts subdomains', () => {
+    expect(subdomainFromHost('demo.localhost:5173', 'localhost')).toBe('demo');
+    expect(subdomainFromHost('localhost:5173', 'localhost')).toBeNull();
+    expect(subdomainFromHost('a.b.example.com', 'example.com')).toBeNull();
+  });
+  it('validates subdomains', () => {
+    expect(subdomainSchema.safeParse('My-Shop').data).toBe('my-shop');
+    expect(subdomainSchema.safeParse('admin').success).toBe(false);
+    expect(subdomainSchema.safeParse('-bad').success).toBe(false);
+  });
+  it('computes contrast', () => expect(contrastRatio('#000000', '#ffffff')).toBeCloseTo(21));
+});

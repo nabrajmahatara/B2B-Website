@@ -1,0 +1,202 @@
+import { z } from 'zod';
+
+// ---------- Subdomains ----------
+export const RESERVED_SUBDOMAINS = ['www', 'admin', 'app', 'api', 'mail', 'support', 'billing', 'static', 'assets', 'cdn', 'status'];
+
+export const subdomainSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9](?:[a-z0-9-]{1,30})[a-z0-9]$/, '3–32 characters: lowercase letters, numbers and hyphens, not starting or ending with a hyphen')
+  .refine((s) => !RESERVED_SUBDOMAINS.includes(s), 'This name is reserved');
+
+/** "demo.example.com" + root "example.com" -> "demo". Root domain itself or foreign hosts -> null. */
+export function subdomainFromHost(hostname: string, rootDomain: string): string | null {
+  const host = hostname.toLowerCase().replace(/:\d+$/, '');
+  const suffix = '.' + rootDomain.toLowerCase();
+  if (!host.endsWith(suffix)) return null;
+  const sub = host.slice(0, -suffix.length);
+  return sub && !sub.includes('.') ? sub : null;
+}
+
+// ---------- Money (integer minor units) ----------
+/** "12.5" -> 1250. Returns null for anything that is not a non-negative amount with at most 2 decimals. */
+export function parseMoney(input: string): number | null {
+  const m = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(input.trim());
+  if (!m) return null;
+  return Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0'));
+}
+export function formatMoney(minor: number, currency = 'NPR'): string {
+  return new Intl.NumberFormat('en-IN', { style: 'currency', currency }).format(minor / 100);
+}
+
+// ---------- Themes ----------
+export const FONTS = ['Inter', 'Poppins', 'Mukta', 'Noto Sans Devanagari', 'Playfair Display', 'Lora', 'Merriweather', 'Roboto Slab', 'Fraunces'] as const;
+export const EFFECTS = ['none', 'confetti', 'snow', 'petals', 'leaves'] as const;
+export const COLOR_KEYS = [
+  'background', 'card', 'text', 'soft_text', 'accent', 'on_accent', 'border',
+  'header_bg', 'header_text', 'footer_bg', 'footer_text',
+] as const;
+export type ColorKey = (typeof COLOR_KEYS)[number];
+
+const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use a 6-digit hex colour like #1a2b3c');
+const monthDay = z.string().regex(/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, 'Use MM-DD');
+const text = (max: number, min = 0) => z.string().trim().min(min).max(max);
+
+// Every theme value is constrained (hex colours, allow-listed fonts, enum effects, plain text),
+// so a saved theme can never carry CSS or script into the storefront.
+export const themeInputSchema = z.object({
+  name: text(60, 1),
+  text: z.object({ banner: text(140), headline: text(120), subtext: text(300), button: text(40, 1) }),
+  colors: z.object(Object.fromEntries(COLOR_KEYS.map((k) => [k, hex])) as Record<ColorKey, typeof hex>),
+  fonts: z.object({ heading: z.enum(FONTS), body: z.enum(FONTS) }),
+  radius: z.number().int().min(0).max(32),
+  effect: z.enum(EFFECTS),
+  schedule: z.object({ start: monthDay, end: monthDay }).nullable(),
+});
+export type ThemeInput = z.infer<typeof themeInputSchema>;
+export type Theme = ThemeInput & { id: string; store_id: string; created_at: string; updated_at: string };
+
+const DAYS_BEFORE = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+const ordinal = (md: string) => DAYS_BEFORE[Number(md.slice(0, 2)) - 1] + Number(md.slice(3, 5));
+export function inSchedule(today: string, s: { start: string; end: string }): boolean {
+  return s.start <= s.end ? today >= s.start && today <= s.end : today >= s.start || today <= s.end; // wraps over New Year
+}
+const scheduleLength = (s: { start: string; end: string }) =>
+  s.start <= s.end ? ordinal(s.end) - ordinal(s.start) : 365 - ordinal(s.start) + ordinal(s.end);
+
+/** Today's "MM-DD" in a given IANA time zone. */
+export function monthDayIn(timeZone: string, date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone, month: '2-digit', day: '2-digit' }).formatToParts(date);
+  return `${parts.find((p) => p.type === 'month')!.value}-${parts.find((p) => p.type === 'day')!.value}`;
+}
+
+/**
+ * Which theme is live. Manual mode: the selected theme. Automatic mode: the scheduled theme covering today
+ * (the shortest window wins, so Tihar beats Autumn), otherwise the selected theme comes back.
+ */
+export function resolveLiveTheme<T extends { id: string; schedule: ThemeInput['schedule'] }>(
+  themes: T[],
+  store: { theme_mode: 'manual' | 'automatic'; active_theme_id: string },
+  today: string,
+): T | undefined {
+  const selected = themes.find((t) => t.id === store.active_theme_id) ?? themes[0];
+  if (store.theme_mode === 'manual') return selected;
+  const scheduled = themes
+    .filter((t) => t.schedule && inSchedule(today, t.schedule))
+    .sort((a, b) => scheduleLength(a.schedule!) - scheduleLength(b.schedule!));
+  return scheduled[0] ?? selected;
+}
+
+export function themeToCssVars(t: Pick<ThemeInput, 'colors' | 'fonts' | 'radius'>): Record<string, string> {
+  const vars: Record<string, string> = {};
+  for (const k of COLOR_KEYS) vars[`--t-${k.replace('_', '-')}`] = t.colors[k];
+  vars['--t-font-heading'] = `"${t.fonts.heading}", system-ui, sans-serif`;
+  vars['--t-font-body'] = `"${t.fonts.body}", system-ui, sans-serif`;
+  vars['--t-radius'] = `${t.radius}px`;
+  return vars;
+}
+export function googleFontsHref(t: Pick<ThemeInput, 'fonts'>): string {
+  const fams = [...new Set([t.fonts.heading, t.fonts.body])].map((f) => `family=${f.replace(/ /g, '+')}:wght@400;600;700`);
+  return `https://fonts.googleapis.com/css2?${fams.join('&')}&display=swap`;
+}
+
+// WCAG 2 contrast ratio between two hex colours (1–21).
+export function contrastRatio(a: string, b: string): number {
+  const lum = (h: string) => {
+    const [r, g, bl] = [1, 3, 5].map((i) => {
+      const c = parseInt(h.slice(i, i + 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+/** Text/background pairs a visitor actually reads; anything under 4.5:1 gets a warning. */
+export const CONTRAST_PAIRS: [ColorKey, ColorKey, string][] = [
+  ['text', 'background', 'Main text on page background'],
+  ['soft_text', 'background', 'Soft text on page background'],
+  ['text', 'card', 'Main text on cards'],
+  ['on_accent', 'accent', 'Button text on buttons'],
+  ['header_text', 'header_bg', 'Header text'],
+  ['footer_text', 'footer_bg', 'Footer text'],
+];
+export function contrastWarnings(colors: ThemeInput['colors']): string[] {
+  return CONTRAST_PAIRS.filter(([fg, bg]) => contrastRatio(colors[fg], colors[bg]) < 4.5).map(
+    ([fg, bg, label]) => `${label} is hard to read (${contrastRatio(colors[fg], colors[bg]).toFixed(1)}:1, aim for 4.5:1)`,
+  );
+}
+
+type Palette = Record<ColorKey, string>;
+const palette = (p: Partial<Palette> & Pick<Palette, 'background' | 'text' | 'accent'>): Palette => ({
+  card: '#ffffff', soft_text: '#5b5b66', on_accent: '#ffffff', border: '#e4e4e7',
+  header_bg: p.background, header_text: p.text, footer_bg: p.text, footer_text: p.background, ...p,
+});
+const starter = (name: string, colors: Palette, t: Partial<ThemeInput> & Pick<ThemeInput, 'text'>): ThemeInput => ({
+  name, colors, fonts: { heading: 'Poppins', body: 'Inter' }, radius: 10, effect: 'none', schedule: null, ...t,
+});
+
+/** Every new store gets these. Dashain/Tihar follow the lunar calendar, so they ship unscheduled. */
+export function starterThemes(storeName: string): ThemeInput[] {
+  const welcome = { headline: storeName, subtext: 'Quality products, friendly service.', banner: '', button: 'Shop now' };
+  return [
+    starter('Default', palette({ background: '#faf9f7', text: '#1c1b22', accent: '#0f766e' }), { text: welcome }),
+    starter('Birthday', palette({ background: '#fff7fb', text: '#2a1630', accent: '#c026d3' }), {
+      text: { ...welcome, banner: "It's our birthday! Thank you for celebrating with us.", headline: 'Celebrate with us' }, effect: 'confetti' }),
+    starter('Christmas', palette({ background: '#fbf8f3', text: '#1f2a1f', accent: '#b91c1c', header_bg: '#14532d', header_text: '#ffffff' }), {
+      text: { ...welcome, banner: 'Merry Christmas! Festive picks inside.', headline: 'Season’s greetings' }, effect: 'snow', schedule: { start: '12-20', end: '12-26' } }),
+    starter('Winter', palette({ background: '#f4f7fb', text: '#14213d', accent: '#1d4ed8' }), {
+      text: { ...welcome, banner: 'Warm up with our winter collection.' }, effect: 'snow', schedule: { start: '12-01', end: '02-28' } }),
+    starter('Spring', palette({ background: '#f7fbf4', text: '#1d2b1a', accent: '#15803d' }), {
+      text: { ...welcome, banner: 'Fresh arrivals for spring.' }, effect: 'petals', schedule: { start: '03-01', end: '05-31' } }),
+    starter('Summer', palette({ background: '#fffaf0', text: '#2b1d0e', accent: '#c2410c' }), {
+      text: { ...welcome, banner: 'Summer deals are here.' }, schedule: { start: '06-01', end: '08-31' } }),
+    starter('Autumn', palette({ background: '#fbf6f0', text: '#2d1a0f', accent: '#9a3412' }), {
+      text: { ...welcome, banner: 'Cosy autumn favourites.' }, effect: 'leaves', schedule: { start: '09-01', end: '11-30' } }),
+    starter('Dashain', palette({ background: '#fff8ef', text: '#2b1405', accent: '#b45309', header_bg: '#7c2d12', header_text: '#fff7ed' }), {
+      text: { ...welcome, banner: 'Happy Dashain! Festival offers inside.', headline: 'Dashain offers' }, fonts: { heading: 'Mukta', body: 'Mukta' } }),
+    starter('Tihar', palette({ background: '#fffbeb', text: '#27170a', accent: '#d97706', header_bg: '#451a03', header_text: '#fef3c7' }), {
+      text: { ...welcome, banner: 'Happy Tihar! Light up your home.', headline: 'Festival of lights' }, effect: 'confetti', fonts: { heading: 'Mukta', body: 'Mukta' } }),
+  ];
+}
+
+// ---------- Inventory ----------
+export const STOCK_REASONS = ['initial', 'received', 'sold', 'damaged', 'returned', 'recount', 'correction'] as const;
+export const ADJUST_REASONS = ['received', 'damaged', 'returned', 'recount', 'correction'] as const;
+
+const money = z.number().int().min(0).max(1e11);
+export const variantInputSchema = z.object({
+  sku: text(64, 1),
+  barcode: text(64).optional().transform((v) => v || undefined),
+  size: text(40).optional(),
+  color: text(40).optional(),
+  cost_price: money,
+  selling_price: money,
+  low_stock_level: z.number().int().min(0).max(1e6).default(5),
+});
+export const productInputSchema = z.object({
+  name: text(160, 1),
+  description: text(5000).default(''),
+  category: text(80).default(''),
+  images: z.array(z.url({ protocol: /^https?$/ })).max(8).default([]),
+  online: z.boolean().default(true),
+});
+export const createProductSchema = productInputSchema.extend({
+  variants: z.array(variantInputSchema.extend({ quantity: z.number().int().min(0).max(1e7).default(0) })).min(1).max(50),
+});
+export const stockAdjustmentSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('delta'), amount: z.number().int().refine((n) => n !== 0, 'Cannot be 0'), reason: z.enum(ADJUST_REASONS), note: text(300).default('') }),
+  z.object({ type: z.literal('set'), amount: z.number().int().min(0), reason: z.literal('recount'), note: text(300).default('') }),
+]);
+
+// ---------- Signup ----------
+export const BUSINESS_TYPES = ['clothing', 'grocery', 'electronics', 'beauty', 'books', 'hardware', 'gifts', 'other'] as const;
+export const signupSchema = z.object({
+  store_name: text(80, 2),
+  owner_name: text(80, 1),
+  email: z.string().trim().toLowerCase().email(),
+  password: z.string().min(10, 'Use at least 10 characters').max(200),
+  subdomain: subdomainSchema,
+  business_type: z.enum(BUSINESS_TYPES),
+});

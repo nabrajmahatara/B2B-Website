@@ -1,0 +1,40 @@
+import type { ErrorRequestHandler, RequestHandler } from 'express';
+import { z, type ZodType } from 'zod';
+
+/** An expected failure with a stable machine-readable code the frontends switch on. */
+export class AppError extends Error {
+  constructor(public status: number, public code: string, message: string, public details?: unknown) {
+    super(message);
+  }
+}
+export const notFound = (what = 'Resource') => new AppError(404, 'NOT_FOUND', `${what} not found`);
+
+export function parse<S extends ZodType>(schema: S, data: unknown): z.infer<S> {
+  const r = schema.safeParse(data);
+  if (!r.success) {
+    const fields = Object.fromEntries(r.error.issues.map((i) => [i.path.join('.') || '_', i.message]));
+    throw new AppError(400, 'VALIDATION_ERROR', 'Some fields are invalid', { fields });
+  }
+  return r.data;
+}
+
+export const routeNotFound: RequestHandler = (_req, _res, next) => next(new AppError(404, 'ROUTE_NOT_FOUND', 'No such endpoint'));
+
+export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
+  if (err instanceof AppError) {
+    res.status(err.status).json({ error: { code: err.code, message: err.message, details: err.details } });
+    return;
+  }
+  if (err?.code === 11000) {
+    // Unique index violation: tell the caller which field, never the raw driver message.
+    const field = Object.keys(err.keyPattern ?? {}).filter((k) => k !== 'store_id')[0] ?? 'value';
+    res.status(409).json({ error: { code: 'ALREADY_EXISTS', message: `That ${field} is already in use`, details: { fields: { [field]: 'Already in use' } } } });
+    return;
+  }
+  if (err?.type === 'entity.parse.failed' || err?.type === 'entity.too.large') {
+    res.status(err.status ?? 400).json({ error: { code: 'BAD_REQUEST', message: 'Malformed or oversized request body' } });
+    return;
+  }
+  req.log?.error({ err }, 'unhandled error');
+  res.status(500).json({ error: { code: 'INTERNAL', message: 'Something went wrong. Please try again.' } });
+};

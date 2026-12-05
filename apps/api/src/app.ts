@@ -1,0 +1,60 @@
+import { randomUUID } from 'node:crypto';
+import cookieParser from 'cookie-parser';
+import express, { Router } from 'express';
+import helmet from 'helmet';
+import { pinoHttp } from 'pino-http';
+import { requireAuth, resolveTenant } from './auth.js';
+import { cache } from './cache.js';
+import { config } from './config.js';
+import { ping } from './db.js';
+import { errorHandler, routeNotFound } from './errors.js';
+import { authRouter } from './routes/auth.js';
+import { productsRouter, variantsRouter } from './routes/products.js';
+import { signupRouter } from './routes/signup.js';
+import { storeRouter } from './routes/store.js';
+import { storefrontRouter } from './routes/storefront.js';
+import { themesRouter } from './routes/themes.js';
+
+export function createApp() {
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', config.TRUST_PROXY);
+  app.use(helmet());
+  app.use(pinoHttp({
+    level: config.NODE_ENV === 'test' ? 'silent' : config.LOG_LEVEL,
+    genReqId: (req, res) => {
+      const id = (req.headers['x-request-id'] as string)?.slice(0, 100) || randomUUID();
+      res.setHeader('x-request-id', id);
+      return id;
+    },
+    redact: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'],
+  }));
+  app.use(express.json({ limit: '100kb' }));
+  app.use(cookieParser());
+
+  app.get('/healthz', (_req, res) => void res.json({ ok: true }));
+  app.get('/readyz', async (_req, res) => {
+    const [mongo, redis] = await Promise.allSettled([ping(), cache.ping()]);
+    const ok = mongo.status === 'fulfilled' && redis.status === 'fulfilled';
+    res.status(ok ? 200 : 503).json({ ok, mongo: mongo.status === 'fulfilled', redis: redis.status === 'fulfilled' });
+  });
+
+  // Platform-level routes (root domain): no tenant.
+  app.use('/api/v1', signupRouter);
+
+  // Everything else belongs to the store named by the subdomain.
+  const tenant = Router();
+  tenant.use(resolveTenant);
+  tenant.use('/storefront', storefrontRouter);
+  tenant.use('/auth', authRouter);
+  tenant.use(requireAuth);
+  tenant.use('/store', storeRouter);
+  tenant.use('/products', productsRouter);
+  tenant.use('/variants', variantsRouter);
+  tenant.use('/themes', themesRouter);
+  app.use('/api/v1', tenant);
+
+  app.use(routeNotFound);
+  app.use(errorHandler);
+  return app;
+}

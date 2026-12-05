@@ -1,0 +1,73 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { monthDayIn, resolveLiveTheme } from '@platform/shared';
+import { themeCacheKey } from '../auth.js';
+import { cache } from '../cache.js';
+import type { Product, Repos, Store, Variant } from '../db.js';
+import { AppError, notFound, parse } from '../errors.js';
+
+const THEME_TTL = 60; // automatic theme switches show up within a minute of midnight; saves invalidate at once
+
+export async function liveTheme(store: Store, r: Repos) {
+  const hit = await cache.get(themeCacheKey(store.id));
+  if (hit) return JSON.parse(hit);
+  const theme = resolveLiveTheme(await r.themes.all(), store, monthDayIn(store.timezone));
+  await cache.set(themeCacheKey(store.id), JSON.stringify(theme), THEME_TTL);
+  return theme;
+}
+
+// Visitors never see cost prices, exact stock counts or internal ids beyond what they need.
+const publicVariant = (v: Variant) => ({ id: v.id, size: v.size, color: v.color, price: v.selling_price, in_stock: v.quantity > 0 });
+function withVariants(products: Product[], variants: Variant[]) {
+  return products.map((p) => {
+    const vs = variants.filter((v) => v.product_id === p.id);
+    const prices = vs.map((v) => v.selling_price);
+    return {
+      id: p.id, name: p.name, description: p.description, category: p.category, images: p.images,
+      price_from: prices.length ? Math.min(...prices) : 0, in_stock: vs.some((v) => v.quantity > 0), variants: vs.map(publicVariant),
+    };
+  });
+}
+
+export const storefrontRouter = Router();
+
+storefrontRouter.use((req, _res, next) => {
+  if (['suspended', 'cancelled'].includes(req.store!.status)) {
+    throw new AppError(403, 'STORE_UNAVAILABLE', 'This store is temporarily unavailable');
+  }
+  next();
+});
+
+storefrontRouter.get('/', async (req, res) => {
+  const s = req.store!;
+  res.json({
+    store: { name: s.name, subdomain: s.subdomain, currency: s.currency, default_locale: s.default_locale, about: s.about, contact: s.contact },
+    theme: await liveTheme(s, req.repos!),
+  });
+});
+
+const listQuery = z.object({
+  search: z.string().trim().max(100).optional(),
+  category: z.string().trim().max(80).optional(),
+  page: z.coerce.number().int().min(1).max(1000).default(1),
+  limit: z.coerce.number().int().min(1).max(48).default(24),
+});
+
+storefrontRouter.get('/products', async (req, res) => {
+  const q = parse(listQuery, req.query);
+  const r = req.repos!;
+  const { items, total } = await r.products.list({ search: q.search, category: q.category, online: true, status: 'active' }, q);
+  const variants = await r.variants.forProducts(items.map((p) => p.id));
+  res.json({ items: withVariants(items, variants), total, page: q.page, limit: q.limit });
+});
+
+storefrontRouter.get('/categories', async (req, res) => {
+  res.json({ items: await req.repos!.products.categories(true) });
+});
+
+storefrontRouter.get('/products/:id', async (req, res) => {
+  const r = req.repos!;
+  const p = await r.products.findById(req.params.id);
+  if (!p || !p.online || p.status !== 'active') throw notFound('Product');
+  res.json(withVariants([p], await r.variants.forProducts([p.id]))[0]);
+});
