@@ -83,7 +83,10 @@ billingRouter.post('/payments/:id/verify', async (req, res) => {
     const p = provider(payment.provider);
     const ref = p.callbackRef(query);
     if (ref && ref !== payment.provider_ref) throw new AppError(400, 'CALLBACK_MISMATCH', 'This payment response belongs to a different payment');
-    await applyCheck(payment, await p.check(payment));
+    let result = await p.check(payment);
+    // The payer pressed cancel at the provider, which has no record of a payment: close it rather than leave it pending.
+    if (result.status === 'pending' && query.status === 'failed') result = { ...result, status: 'failed', reason: 'CANCELLED_BY_PAYER' };
+    await applyCheck(payment, result);
   }
   res.json({ payment: await payments.byId(storeId, payment.id), billing: await summary(storeId) });
 });

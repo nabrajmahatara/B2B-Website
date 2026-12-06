@@ -1,15 +1,17 @@
-import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createContext, StrictMode, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { createContext, StrictMode, useContext, useEffect, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useNavigate, useSearchParams } from 'react-router';
 import { formatMoney } from '@platform/shared';
 import { Alert, Badge, Button, Card, Field, Input, Select, Textarea } from '@platform/ui';
-import { api, ApiError, refresh, send, setOnExpired, setToken, type Session, type Store, type User } from './api';
+import { api, ApiError, refresh, send, setOnExpired, setToken, type Session, type Store, type StorePlan, type User } from './api';
+import { BillingPage, BillingReturn, InvoicePage } from './billing';
 import { CustomerDetailPage, Customers } from './customers';
 import { ProductEdit, Products } from './inventory';
 import { NewPurchaseOrder, PurchaseOrderDetail, PurchaseOrders, Suppliers } from './purchasing';
 import { Reports } from './reports';
 import { OrderDetail, Orders, Pos } from './sales';
+import { AcceptInvite, Staff, Support } from './team';
 import { Themes } from './themes';
 import './index.css';
 
@@ -74,16 +76,61 @@ function Login() {
   );
 }
 
+// ---------- Upgrade prompt ----------
+// Any request refused for the plan (limit reached, feature not included) raises one prompt at the top of the page.
+let upgradeNotice = '';
+const noticeListeners = new Set<() => void>();
+const setUpgradeNotice = (msg: string) => { upgradeNotice = msg; noticeListeners.forEach((l) => l()); };
+const onPlanError = (e: unknown) => {
+  if (e instanceof ApiError && (e.code === 'PLAN_LIMIT' || e.code === 'FEATURE_NOT_IN_PLAN')) setUpgradeNotice(e.message);
+};
+function UpgradePrompt() {
+  const { user } = useAuth();
+  const msg = useSyncExternalStore((l) => { noticeListeners.add(l); return () => noticeListeners.delete(l); }, () => upgradeNotice);
+  if (!msg) return null;
+  return (
+    <div className="mb-5"><Alert tone="amber">
+      {msg}{' '}
+      {can(user, 'owner') ? <Link to="/billing" className="font-medium underline" onClick={() => setUpgradeNotice('')}>See plans</Link> : 'Ask the store owner to upgrade.'}
+      <button className="ml-3 text-xs underline" onClick={() => setUpgradeNotice('')}>Dismiss</button>
+    </Alert></div>
+  );
+}
+
+function StatusBanner() {
+  const { user, store } = useAuth();
+  const text: Record<string, string> = {
+    past_due: 'Your membership payment is overdue.',
+    read_only: 'Your store is read-only because payment is overdue. You can look around but not make changes.',
+    suspended: 'Your store is suspended.',
+    cancelled: 'Your membership has ended.',
+  };
+  if (!text[store.status]) return null;
+  return (
+    <div className="mb-5"><Alert tone={store.status === 'past_due' ? 'amber' : 'red'}>
+      {text[store.status]}{' '}
+      {can(user, 'owner') ? <Link to="/billing" className="font-medium underline">Go to Billing</Link> : 'Please ask the store owner.'}
+    </Alert></div>
+  );
+}
+
 // ---------- Layout ----------
 function Layout() {
   const { user, store, logout } = useAuth();
+  const plan = useQuery({ queryKey: ['store-plan'], queryFn: () => api<StorePlan>('/store/plan'), enabled: !['suspended', 'cancelled'].includes(store.status) });
+  const has = (f: string) => plan.data?.plan.features.includes(f) ?? false;
   const link = ({ isActive }: { isActive: boolean }) => `block rounded-md px-3 py-2 text-sm ${isActive ? 'bg-ink text-paper' : 'text-ink/80 hover:bg-ink/5'}`;
-  const nav = [
+  const closed = ['suspended', 'cancelled'].includes(store.status);
+  const nav = closed ? [
+    ...(can(user, 'owner') ? [['/billing', 'Billing']] : []),
+    ...(can(user, 'owner', 'manager') ? [['/support', 'Help']] : []),
+  ] : [
     ['/', 'Overview'], ['/sell', 'Sell'], ['/orders', 'Orders'], ['/products', 'Inventory'],
-    ...(can(user, 'owner', 'manager') ? [['/purchase-orders', 'Purchasing']] : []),
+    ...(can(user, 'owner', 'manager') && has('purchasing') ? [['/purchase-orders', 'Purchasing']] : []),
     ['/customers', 'Customers'],
-    ...(can(user, 'owner', 'manager') ? [['/reports', 'Reports']] : []),
-    ...(can(user, 'owner') ? [['/themes', 'Theme editor'], ['/settings', 'Store settings']] : []),
+    ...(can(user, 'owner', 'manager') && has('reports') ? [['/reports', 'Reports']] : []),
+    ...(can(user, 'owner') ? [['/themes', 'Theme editor'], ['/staff', 'Staff'], ['/billing', 'Billing'], ['/settings', 'Store settings']] : []),
+    ...(can(user, 'owner', 'manager') ? [['/support', 'Help']] : []),
   ];
   return (
     <div className="min-h-screen bg-paper font-sans text-ink md:grid md:grid-cols-[220px_1fr]">
@@ -103,7 +150,11 @@ function Layout() {
           <button onClick={logout} className="mt-1 text-xs underline">Log out</button>
         </div>
       </aside>
-      <main className="mx-auto w-full max-w-6xl p-4 md:p-8"><Outlet /></main>
+      <main className="mx-auto w-full max-w-6xl p-4 md:p-8">
+        <StatusBanner />
+        <UpgradePrompt />
+        {closed && !can(user, 'owner') ? <p className="text-sm text-ink/70">This store is closed right now. Please ask the store owner.</p> : <Outlet />}
+      </main>
     </div>
   );
 }
@@ -181,13 +232,23 @@ function Settings() {
 }
 
 // ---------- App ----------
-const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 10_000, retry: (n, e) => !(e instanceof ApiError) && n < 2 } } });
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { staleTime: 10_000, retry: (n, e) => !(e instanceof ApiError) && n < 2 } },
+  queryCache: new QueryCache({ onError: onPlanError }),
+  mutationCache: new MutationCache({ onError: onPlanError }),
+});
 
 function OwnerOnly({ children }: { children: ReactNode }) {
   return can(useAuth().user, 'owner') ? children : <Navigate to="/" replace />;
 }
 function ManagersOnly({ children }: { children: ReactNode }) {
   return can(useAuth().user, 'owner', 'manager') ? children : <Navigate to="/" replace />;
+}
+/** A closed (suspended or cancelled) store opens on Billing. */
+function Home() {
+  const { store, user } = useAuth();
+  if (['suspended', 'cancelled'].includes(store.status)) return can(user, 'owner') ? <Navigate to="/billing" replace /> : null;
+  return <Overview />;
 }
 
 createRoot(document.getElementById('root')!).render(
@@ -196,8 +257,9 @@ createRoot(document.getElementById('root')!).render(
       <BrowserRouter basename="/admin">
         <Routes>
           <Route path="login" element={<Login />} />
+          <Route path="accept-invite" element={<AcceptInvite />} />
           <Route element={<RequireSession><Layout /></RequireSession>}>
-            <Route index element={<Overview />} />
+            <Route index element={<Home />} />
             <Route path="products" element={<Products />} />
             <Route path="products/new" element={<ProductEdit />} />
             <Route path="products/:id" element={<ProductEdit />} />
@@ -213,6 +275,11 @@ createRoot(document.getElementById('root')!).render(
             <Route path="reports" element={<ManagersOnly><Reports /></ManagersOnly>} />
             <Route path="themes" element={<OwnerOnly><Themes /></OwnerOnly>} />
             <Route path="settings" element={<OwnerOnly><Settings /></OwnerOnly>} />
+            <Route path="billing" element={<OwnerOnly><BillingPage /></OwnerOnly>} />
+            <Route path="billing/return/:provider/:id" element={<OwnerOnly><BillingReturn /></OwnerOnly>} />
+            <Route path="billing/invoices/:id" element={<OwnerOnly><InvoicePage /></OwnerOnly>} />
+            <Route path="staff" element={<OwnerOnly><Staff /></OwnerOnly>} />
+            <Route path="support" element={<ManagersOnly><Support /></ManagersOnly>} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
