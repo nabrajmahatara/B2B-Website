@@ -1,3 +1,4 @@
+import { audit } from '../audit.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { monthDayIn, resolveLiveTheme, themeInputSchema } from '@platform/shared';
@@ -24,15 +25,19 @@ themesRouter.post('/', async (req, res) => {
   const input = parse(themeInputSchema, req.body);
   const theme = await transaction(async (tx) => {
     await assertWithinLimit(req.store!.id, 'themes', tx);
-    return req.repos!.themes.insert(input, tx);
+    const t = await req.repos!.themes.insert(input, tx);
+    await audit(req, 'theme.created', `Created theme ${t.name}`, { target_type: 'theme', target_id: t.id }, tx);
+    return t;
   });
   await invalidateStore(req.store!);
   res.status(201).json(theme);
 });
 
 themesRouter.patch('/:id', async (req, res) => {
-  const theme = await req.repos!.themes.update(req.params.id, parse(themeInputSchema.partial(), req.body));
+  const input = parse(themeInputSchema.partial(), req.body);
+  const theme = await req.repos!.themes.update(req.params.id, input);
   if (!theme) throw notFound('Theme');
+  await audit(req, 'theme.updated', `Edited theme ${theme.name} (${Object.keys(input).join(', ')})`, { target_type: 'theme', target_id: theme.id });
   await invalidateStore(req.store!);
   res.json(theme);
 });
@@ -46,15 +51,19 @@ themesRouter.post('/:id/duplicate', async (req, res) => {
   for (let n = 2; names.has(name); n++) name = `${src.name.slice(0, 50)} copy ${n}`;
   res.status(201).json(await transaction(async (tx) => {
     await assertWithinLimit(req.store!.id, 'themes', tx);
-    return r.themes.insert({ ...withoutMeta(src), name }, tx);
+    const t = await r.themes.insert({ ...withoutMeta(src), name }, tx);
+    await audit(req, 'theme.created', `Duplicated theme ${src.name} as ${t.name}`, { target_type: 'theme', target_id: t.id }, tx);
+    return t;
   }));
 });
 
 themesRouter.post('/:id/activate', async (req, res) => {
   const r = req.repos!;
   await transaction(async (tx) => {
-    if (!(await r.themes.findById(req.params.id, tx))) throw notFound('Theme');
+    const t = await r.themes.findById(req.params.id, tx);
+    if (!t) throw notFound('Theme');
     await stores.update(req.store!.id, { active_theme_id: req.params.id }, tx);
+    await audit(req, 'theme.activated', `Made theme ${t.name} live`, { target_type: 'theme', target_id: t.id }, tx);
   });
   await invalidateStore(req.store!);
   req.log.info({ store_id: req.store!.id, theme_id: req.params.id }, 'theme selected');
@@ -64,6 +73,7 @@ themesRouter.post('/:id/activate', async (req, res) => {
 themesRouter.put('/mode', async (req, res) => {
   const { mode } = parse(z.object({ mode: z.enum(['manual', 'automatic']) }), req.body);
   await stores.update(req.store!.id, { theme_mode: mode });
+  await audit(req, 'theme.mode_changed', mode === 'automatic' ? 'Themes now change automatically by date' : 'Themes now change only by hand');
   await invalidateStore(req.store!);
   res.status(204).end();
 });
@@ -75,7 +85,9 @@ themesRouter.delete('/:id', async (req, res) => {
     if (!(await stores.lockForThemeDelete(req.store!.id, req.params.id, tx))) {
       throw new AppError(409, 'THEME_IS_SELECTED', 'Make another theme live before deleting this one');
     }
-    if (!(await r.themes.delete(req.params.id, tx))) throw notFound('Theme');
+    const t = await r.themes.findById(req.params.id, tx);
+    if (!t || !(await r.themes.delete(req.params.id, tx))) throw notFound('Theme');
+    await audit(req, 'theme.deleted', `Deleted theme ${t.name}`, { target_type: 'theme', target_id: t.id }, tx);
   });
   await invalidateStore(req.store!);
   res.status(204).end();

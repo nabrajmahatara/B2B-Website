@@ -8,7 +8,7 @@ import { enforceStoreStatus } from './billing.js';
 import { cache } from './cache.js';
 import { config } from './config.js';
 import { ping } from './db.js';
-import { errorHandler, routeNotFound } from './errors.js';
+import { AppError, errorHandler, routeNotFound } from './errors.js';
 import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
 import { billingRouter } from './routes/billing.js';
@@ -40,6 +40,17 @@ export function createApp() {
   }));
   app.use(express.json({ limit: '100kb' }));
   app.use(cookieParser());
+
+  // CSRF: a browser always sends Origin on cross-site writes, so a write must come from the host it is addressed to
+  // (the store's subdomain, its custom domain, or admin.<domain>). Same-site requests and non-browser clients pass.
+  // The API also sends no CORS headers, so other sites cannot read its responses, and session cookies are SameSite=Strict.
+  app.use((req, _res, next) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) || !req.get('origin')) return next();
+    let host = '';
+    try { host = new URL(req.get('origin')!).host; } catch { /* "null" or malformed */ }
+    if (host !== req.get('host')) throw new AppError(403, 'BAD_ORIGIN', 'This request did not come from this site');
+    next();
+  });
 
   app.get('/healthz', (_req, res) => void res.json({ ok: true }));
   app.get('/readyz', async (_req, res) => {

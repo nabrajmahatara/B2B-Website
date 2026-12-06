@@ -1,3 +1,4 @@
+import { audit } from '../audit.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { BILLING_INTERVALS } from '@platform/shared';
@@ -94,18 +95,20 @@ billingRouter.post('/payments/:id/verify', async (req, res) => {
 billingRouter.post('/plan', async (req, res) => {
   const { plan_id, interval } = parse(z.object({ plan_id: z.string().min(1), interval: z.enum(BILLING_INTERVALS) }), req.body);
   await changePlan(req.store!.id, plan_id, interval);
-  req.log.info({ store_id: req.store!.id, plan_id, interval }, 'plan changed');
+  const plan = await plans.byId(plan_id);
+  await audit(req, 'billing.plan_changed', `Changed the plan to ${plan?.name ?? plan_id}, ${interval === 'annual' ? 'yearly' : 'monthly'}`, { target_type: 'subscription', target_id: req.store!.id });
   res.json(await summary(req.store!.id));
 });
 
 billingRouter.post('/cancel', async (req, res) => {
   await subscriptions.update(req.store!.id, { cancel_at_period_end: true });
   await invoices.voidOpen(req.store!.id);
-  req.log.info({ store_id: req.store!.id }, 'membership set to cancel at period end');
+  await audit(req, 'billing.cancelled', 'Cancelled the membership at the end of the paid period');
   res.json(await summary(req.store!.id));
 });
 
 billingRouter.post('/resume', async (req, res) => {
   await subscriptions.update(req.store!.id, { cancel_at_period_end: false });
+  await audit(req, 'billing.resumed', 'Kept the membership going');
   res.json(await summary(req.store!.id));
 });

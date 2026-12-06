@@ -36,7 +36,39 @@ const schema = z.object({
   // Email (Resend). Unset: emails are written to the log instead of sent.
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().default('Platform <billing@localhost>'),
+
+  // Encrypts two-factor secrets at rest. Required in production; development derives one from STORE_JWT_SECRET.
+  TWO_FACTOR_KEY: z.string().min(32, 'TWO_FACTOR_KEY must be at least 32 characters').optional(),
+
+  // Product images. With S3_BUCKET set they go to S3-compatible storage (S3, R2, MinIO); otherwise to UPLOAD_DIR on disk.
+  UPLOAD_DIR: z.string().default('./data/uploads'),
+  S3_BUCKET: z.string().optional(),
+  S3_REGION: z.string().default('auto'),
+  S3_ENDPOINT: z.string().url().optional(), // e.g. https://<account>.r2.cloudflarestorage.com or http://minio:9000
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
+  S3_PUBLIC_URL: z.string().url().optional(), // public base URL for the bucket (CDN); images link here
+  MAX_UPLOAD_MB: z.coerce.number().min(1).max(20).default(5),
+
+  // Daily backups: one compressed file per store plus one for platform data, kept BACKUP_KEEP_DAYS days.
+  BACKUP_DIR: z.string().default('./data/backups'),
+  BACKUP_KEEP_DAYS: z.coerce.number().int().min(1).max(365).default(14),
+  BACKUP_HOUR_UTC: z.coerce.number().int().min(0).max(23).default(21), // 21:00 UTC = 02:45 in Nepal
+
+  // Custom domains: owners point a CNAME here and add a TXT record to prove they own the domain.
+  CUSTOM_DOMAIN_TARGET: z.string().optional(), // default: stores.<ROOT_DOMAIN>
+
+  // The seller on membership invoices (Nepal: PAN, and VAT at 13% when VAT-registered; prices include VAT).
+  PLATFORM_LEGAL_NAME: z.string().default(''),
+  PLATFORM_ADDRESS: z.string().default(''),
+  PLATFORM_PAN: z.string().regex(/^\d{9}$/, 'PLATFORM_PAN is a 9-digit number').optional(),
+  PLATFORM_VAT_REGISTERED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+  VAT_RATE: z.coerce.number().min(0).max(50).default(13),
+
+  // Error tracking. Unset: errors are only logged.
+  SENTRY_DSN: z.string().url().optional(),
 }).refine((c) => c.PLATFORM_JWT_SECRET !== c.STORE_JWT_SECRET, { message: 'PLATFORM_JWT_SECRET must differ from STORE_JWT_SECRET', path: ['PLATFORM_JWT_SECRET'] })
+  .refine((c) => c.NODE_ENV !== 'production' || c.TWO_FACTOR_KEY, { message: 'TWO_FACTOR_KEY is required in production', path: ['TWO_FACTOR_KEY'] })
   .refine((c) => c.BILLING_SUSPEND_DAYS > c.BILLING_READ_ONLY_DAYS, { message: 'BILLING_SUSPEND_DAYS must be greater than BILLING_READ_ONLY_DAYS', path: ['BILLING_SUSPEND_DAYS'] });
 
 const parsed = schema.safeParse(process.env);

@@ -1,3 +1,4 @@
+import { audit, diff } from '../audit.js';
 import express, { Router } from 'express';
 import { z } from 'zod';
 import {
@@ -26,6 +27,7 @@ async function loadProduct(r: Repos, id: string) {
   return withVariants(p, await r.variants.forProducts([p.id]));
 }
 
+const npr = (p: number) => `Rs ${(p / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 export const productsRouter = Router();
 
 const listQuery = z.object({
@@ -216,8 +218,18 @@ variantsRouter.get('/search', async (req, res) => {
 
 variantsRouter.patch('/:id', canEdit, async (req, res) => {
   // Quantity is deliberately not editable here: it only changes through adjustments, which leave a movement record.
-  const v = await req.repos!.variants.update(String(req.params.id), parse(variantInputSchema.partial(), req.body));
-  if (!v) throw notFound('Variant');
+  const input = parse(variantInputSchema.partial(), req.body);
+  const v = await transaction(async (tx) => {
+    const before = await req.repos!.variants.findById(String(req.params.id), tx);
+    if (!before) throw notFound('Variant');
+    const after = (await req.repos!.variants.update(before.id, input, tx))!;
+    const changes = diff(before, input, ['selling_price', 'cost_price']);
+    if (changes) {
+      const parts = Object.entries(changes).map(([k, [a, b]]) => `${k === 'selling_price' ? 'price' : 'cost'} ${npr(a as number)} → ${npr(b as number)}`);
+      await audit(req, 'variant.price_changed', `Changed ${before.sku}: ${parts.join(', ')}`, { target_type: 'variant', target_id: before.id, changes }, tx);
+    }
+    return after;
+  });
   res.json(v);
 });
 
@@ -249,10 +261,13 @@ variantsRouter.post('/:id/adjustments', canEdit, async (req, res) => {
         if (!prev) throw notFound('Variant');
         [before, after, productId] = [prev.quantity, input.amount, prev.product_id];
       }
-      return r.movements.insert({
+      const m = await r.movements.insert({
         variant_id: variantId, product_id: productId, delta: after - before, quantity_before: before, quantity_after: after,
         reason: input.reason, note: input.note, user_id: req.user!.id, idempotency_key: key,
       }, tx);
+      const sku = (await r.variants.findById(variantId, tx))?.sku ?? variantId;
+      await audit(req, 'stock.adjusted', `Stock of ${sku} ${before} → ${after} (${input.reason}${input.note ? `: ${input.note}` : ''})`, { target_type: 'variant', target_id: variantId, changes: { quantity: [before, after] } }, tx);
+      return m;
     });
     req.log.info({ store_id: req.store!.id, variant_id: variantId, delta: movement.delta, reason: movement.reason }, 'stock adjusted');
     res.status(201).json(movement);

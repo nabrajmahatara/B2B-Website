@@ -10,10 +10,12 @@ import { hashToken, invalidateStore, limit } from '../auth.js';
 import { ensureInvoice, planFor, usage } from '../billing.js';
 import { config, isProd } from '../config.js';
 import {
-  adminSessions, invoices, payments, plans, platformAdmins, repos, STORE_STATUSES, stores, subscriptions, supportRequests,
+  adminSessions, auditLogs, invoices, payments, plans, platformAdmins, repos, STORE_STATUSES, stores, subscriptions, supportRequests,
   themeTemplates, transaction, type PlatformAdmin,
 } from '../db.js';
 import { AppError, notFound, parse } from '../errors.js';
+import { audit, diff } from '../audit.js';
+import { checkSecondFactor, decryptSecret, encryptSecret, newSecret, recoveryCodes, verifyTotp } from '../totp.js';
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -28,7 +30,7 @@ const SESSION_TTL_MS = 12 * 3600 * 1000; // shorter than stores: this realm can 
 const DAY = 864e5;
 
 const signAdmin = (a: PlatformAdmin) => jwt.sign({}, config.PLATFORM_JWT_SECRET, { subject: a.id, audience: AUDIENCE, issuer: ISSUER, expiresIn: '15m', algorithm: 'HS256' });
-const publicAdmin = (a: PlatformAdmin) => ({ id: a.id, name: a.name, email: a.email });
+const publicAdmin = (a: PlatformAdmin) => ({ id: a.id, name: a.name, email: a.email, two_factor: !!a.totp_enabled_at });
 const dummyHash = hash('not-a-real-password-' + Math.random());
 
 async function startAdminSession(res: Response, adminId: string, expiresAt = new Date(Date.now() + SESSION_TTL_MS)) {
@@ -64,7 +66,7 @@ adminRouter.use(adminHostOnly);
 
 // ---------- Auth ----------
 adminRouter.post('/auth/login', async (req, res) => {
-  const { email, password } = parse(z.object({ email: z.string().trim().toLowerCase().max(200), password: z.string().max(200) }), req.body);
+  const { email, password, code } = parse(z.object({ email: z.string().trim().toLowerCase().max(200), password: z.string().max(200), code: z.string().max(20).optional() }), req.body);
   await limit(`admin-login:ip:${req.ip}`, 10, 900);
   await limit(`admin-login:acct:${email}`, 5, 900);
   const admin = await platformAdmins.byEmail(email);
@@ -72,6 +74,16 @@ adminRouter.post('/auth/login', async (req, res) => {
   if (!admin || !ok || admin.status !== 'active') {
     req.log.warn({ outcome: 'admin_login_failed' }, 'admin auth');
     throw new AppError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect');
+  }
+  if (admin.totp_enabled_at) {
+    const second = await checkSecondFactor(admin, code, (s) => platformAdmins.claimTotpStep(admin.id, s), (h) => platformAdmins.useRecoveryCode(admin.id, h));
+    if (second === 'required') throw new AppError(401, 'TWO_FACTOR_REQUIRED', 'Enter the 6-digit code from your authenticator app');
+    if (second === 'invalid') {
+      req.log.warn({ admin_id: admin.id, outcome: 'admin_login_2fa_failed' }, 'admin auth');
+      throw new AppError(401, 'TWO_FACTOR_INVALID', 'That code is not right. Check the time on your phone and try a new code.');
+    }
+    req.admin = admin;
+    if (second === 'recovery') await audit(req, 'admin.recovery_code_used', `${admin.name} logged in with a recovery code`);
   }
   await startAdminSession(res, admin.id);
   req.log.info({ admin_id: admin.id, outcome: 'admin_login_ok' }, 'admin auth');
@@ -105,6 +117,40 @@ adminRouter.post('/auth/logout', async (req, res) => {
 });
 
 adminRouter.use(requireAdmin);
+
+// ---------- Two-factor login for admins ----------
+adminRouter.post('/auth/2fa/setup', async (req, res) => {
+  const a = req.admin!;
+  if (a.totp_enabled_at) throw new AppError(409, 'TWO_FACTOR_ON', 'Two-factor login is already on');
+  const s = await newSecret(a.email, `${config.PLATFORM_NAME} admin`);
+  await platformAdmins.update(a.id, { totp_secret_enc: encryptSecret(s.secret) });
+  res.json(s);
+});
+adminRouter.post('/auth/2fa/enable', async (req, res) => {
+  const { code } = parse(z.object({ code: z.string().trim().max(10) }), req.body);
+  const a = req.admin!;
+  if (a.totp_enabled_at) throw new AppError(409, 'TWO_FACTOR_ON', 'Two-factor login is already on');
+  if (!a.totp_secret_enc) throw new AppError(400, 'TWO_FACTOR_NOT_SET_UP', 'Start the setup first');
+  await limit(`admin-2fa:${a.id}`, 10, 900);
+  const s = verifyTotp(decryptSecret(a.totp_secret_enc), code);
+  if (s === null) throw new AppError(400, 'TWO_FACTOR_INVALID', 'That code is not right. Check the time on your phone and try a new code.');
+  const rc = recoveryCodes();
+  await platformAdmins.update(a.id, { totp_enabled_at: new Date(), totp_last_step: s, recovery_code_hashes: rc.hashes });
+  await audit(req, 'admin.two_factor_enabled', `${a.name} turned on two-factor login`);
+  res.json({ recovery_codes: rc.codes });
+});
+adminRouter.post('/auth/2fa/disable', async (req, res) => {
+  const { password, code } = parse(z.object({ password: z.string().max(200), code: z.string().trim().max(20) }), req.body);
+  const a = req.admin!;
+  if (!a.totp_enabled_at) throw new AppError(409, 'TWO_FACTOR_OFF', 'Two-factor login is already off');
+  await limit(`admin-2fa:${a.id}`, 10, 900);
+  if (!(await verify(a.password_hash, password))) throw new AppError(400, 'INVALID_CREDENTIALS', 'Password is incorrect');
+  const second = await checkSecondFactor(a, code, (s) => platformAdmins.claimTotpStep(a.id, s), (h) => platformAdmins.useRecoveryCode(a.id, h));
+  if (second === 'invalid' || second === 'required') throw new AppError(400, 'TWO_FACTOR_INVALID', 'That code is not right');
+  await platformAdmins.update(a.id, { totp_secret_enc: undefined, totp_enabled_at: undefined, recovery_code_hashes: undefined, totp_last_step: undefined });
+  await audit(req, 'admin.two_factor_disabled', `${a.name} turned off two-factor login`);
+  res.status(204).end();
+});
 adminRouter.get('/auth/me', (req, res) => void res.json({ admin: publicAdmin(req.admin!) }));
 
 // ---------- Stores ----------
@@ -138,14 +184,13 @@ async function storeDetail(id: string) {
       status_reason: store.status_reason, suspended_by_admin: store.suspended_by_admin, created_at: store.created_at,
       last_active_at: store.last_active_at ?? null, trial_ends_at: store.trial_ends_at, delete_after: store.delete_after ?? null, contact: store.contact,
     },
-    owner: owner ? { name: owner.name, email: owner.email } : null,
+    owner: owner ? { name: owner.name, email: owner.email, two_factor: !!owner.totp_enabled_at } : null,
     subscription: { plan: { id: plan.id, name: plan.name }, interval: sub.interval, current_period_end: sub.current_period_end, past_due_since: sub.past_due_since ?? null, cancel_at_period_end: sub.cancel_at_period_end },
     usage: used, limits: plan.limits, invoices: invs, payments: pays,
   };
 }
 adminRouter.get('/stores/:id', async (req, res) => { res.json(await storeDetail(String(req.params.id))); });
 
-const audit = (req: Parameters<RequestHandler>[0], action: string, extra: object) => req.log.info({ admin_id: req.admin!.id, action, ...extra }, 'admin action');
 
 adminRouter.post('/stores/:id/suspend', async (req, res) => {
   const { reason } = parse(z.object({ reason: z.string().trim().min(3).max(300) }), req.body);
@@ -153,7 +198,7 @@ adminRouter.post('/stores/:id/suspend', async (req, res) => {
   const s = await stores.setStatus(id, STORE_STATUSES, { status: 'suspended', suspended_by_admin: true, status_reason: reason });
   if (!s) throw notFound('Store');
   await invalidateStore(s);
-  audit(req, 'store_suspend', { store_id: id, reason });
+  await audit(req, 'admin.store_suspended', `Platform admin ${req.admin!.name} suspended the store: ${reason}`, { store_id: id, target_type: 'store', target_id: id });
   res.json(await storeDetail(id));
 });
 
@@ -177,7 +222,7 @@ adminRouter.post('/stores/:id/reactivate', async (req, res) => {
   });
   if (!running) await ensureInvoice(id);
   await invalidateStore(s!);
-  audit(req, 'store_reactivate', { store_id: id, status: s!.status });
+  await audit(req, 'admin.store_reactivated', `Platform admin ${req.admin!.name} reactivated the store (now ${s!.status.replace('_', ' ')})`, { store_id: id, target_type: 'store', target_id: id });
   res.json(await storeDetail(id));
 });
 
@@ -193,7 +238,7 @@ adminRouter.post('/stores/:id/delete', async (req, res) => {
   });
   await invoices.voidOpen(id);
   await invalidateStore(s!);
-  audit(req, 'store_delete_scheduled', { store_id: id, delete_after: s!.delete_after });
+  await audit(req, 'admin.store_deleted', `Platform admin ${req.admin!.name} closed the store; data is deleted after ${s!.delete_after!.toISOString().slice(0, 10)}`, { store_id: id, target_type: 'store', target_id: id });
   res.json(await storeDetail(id));
 });
 
@@ -204,13 +249,15 @@ adminRouter.get('/plans', async (_req, res) => {
 });
 adminRouter.post('/plans', async (req, res) => {
   const p = await plans.insert(parse(planInputSchema, req.body));
-  audit(req, 'plan_create', { plan_id: p.id });
+  await audit(req, 'admin.plan_created', `Created plan ${p.name}`, { target_type: 'plan', target_id: p.id });
   res.status(201).json(p);
 });
 adminRouter.patch('/plans/:id', async (req, res) => {
-  const p = await plans.update(String(req.params.id), parse(planInputSchema.partial(), req.body));
-  if (!p) throw notFound('Plan');
-  audit(req, 'plan_update', { plan_id: p.id });
+  const input = parse(planInputSchema.partial(), req.body);
+  const before = await plans.byId(String(req.params.id));
+  if (!before) throw notFound('Plan');
+  const p = (await plans.update(before.id, input))!;
+  await audit(req, 'admin.plan_updated', `Changed plan ${p.name}`, { target_type: 'plan', target_id: p.id, changes: diff(before, input, Object.keys(input) as (keyof typeof input)[]) });
   res.json(p); // price changes apply from each store's next invoice
 });
 
@@ -258,15 +305,38 @@ async function templates() {
 adminRouter.get('/theme-templates', async (_req, res) => { res.json({ items: await templates() }); });
 adminRouter.post('/theme-templates', async (req, res) => {
   await templates();
-  res.status(201).json(await themeTemplates.insert({ ...parse(themeInputSchema, req.body), sort: 1000 }));
+  const t = await themeTemplates.insert({ ...parse(themeInputSchema, req.body), sort: 1000 });
+  await audit(req, 'admin.template_created', `Added starter theme ${t.name}`, { target_type: 'theme_template', target_id: t.id });
+  res.status(201).json(t);
 });
 adminRouter.patch('/theme-templates/:id', async (req, res) => {
   const t = await themeTemplates.update(String(req.params.id), parse(themeInputSchema.partial(), req.body));
   if (!t) throw notFound('Template');
+  await audit(req, 'admin.template_updated', `Changed starter theme ${t.name}`, { target_type: 'theme_template', target_id: t.id });
   res.json(t);
 });
 adminRouter.delete('/theme-templates/:id', async (req, res) => {
   if ((await templates()).length <= 1) throw new AppError(409, 'LAST_TEMPLATE', 'Keep at least one starter theme');
   if (!(await themeTemplates.delete(String(req.params.id)))) throw notFound('Template');
+  await audit(req, 'admin.template_deleted', 'Deleted a starter theme', { target_type: 'theme_template', target_id: String(req.params.id) });
   res.status(204).end();
+});
+
+// ---------- Audit trail ----------
+adminRouter.get('/audit', async (req, res) => {
+  const q = parse(z.object({ store_id: z.string().max(64).optional(), ...page }), req.query);
+  const { items, total } = q.store_id ? await auditLogs.forStore(q.store_id, q) : await auditLogs.byAdmins(q);
+  res.json({ items, total, page: q.page, limit: q.limit });
+});
+
+/** For an owner who lost both their phone and their recovery codes; the platform confirms who they are first. */
+adminRouter.post('/stores/:id/reset-owner-2fa', async (req, res) => {
+  const id = String(req.params.id);
+  const r = repos(id);
+  const owner = (await r.users.all()).find((u) => u.role === 'owner');
+  if (!owner) throw notFound('Store owner');
+  await r.users.update(owner.id, { totp_secret_enc: undefined, totp_enabled_at: undefined, recovery_code_hashes: undefined, totp_last_step: undefined });
+  await r.sessions.revokeAllForUser(owner.id);
+  await audit(req, 'admin.owner_two_factor_reset', `Platform admin ${req.admin!.name} turned off two-factor login for ${owner.name}`, { store_id: id, target_type: 'user', target_id: owner.id });
+  res.json(await storeDetail(id));
 });

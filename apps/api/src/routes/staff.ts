@@ -1,3 +1,4 @@
+import { audit, diff } from '../audit.js';
 import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -26,7 +27,9 @@ staffRouter.post('/', async (req, res) => {
   const token = randomBytes(32).toString('base64url');
   const user = await transaction(async (tx) => {
     await assertWithinLimit(req.store!.id, 'staff', tx);
-    return r.users.insert({ ...input, status: 'invited', invite_token_hash: hashToken(token), invite_expires_at: new Date(Date.now() + INVITE_TTL_MS) }, tx);
+    const u = await r.users.insert({ ...input, status: 'invited', invite_token_hash: hashToken(token), invite_expires_at: new Date(Date.now() + INVITE_TTL_MS) }, tx);
+    await audit(req, 'staff.invited', `Invited ${u.name} (${u.email}) as ${u.role}`, { target_type: 'user', target_id: u.id }, tx);
+    return u;
   });
   const url = `${req.protocol}://${req.get('host')}/admin/accept-invite?token=${token}`;
   // shortcut: sent directly, not through the queue, so the one-time link is never stored in Redis; a failure is logged and the owner still has the link.
@@ -48,7 +51,13 @@ staffRouter.patch('/:id', async (req, res) => {
       if (!current.password_hash) throw new AppError(400, 'INVITE_PENDING', 'This person has not accepted their invite yet');
       await assertWithinLimit(req.store!.id, 'staff', tx);
     }
-    return r.users.update(id, input, tx);
+    const after = (await r.users.update(id, input, tx))!;
+    const changes = diff(current, input, ['role', 'status']);
+    if (changes) {
+      const what = input.status === 'disabled' ? `Removed access for ${current.name}` : input.status === 'active' && current.status === 'disabled' ? `Gave ${current.name} access again` : `Changed ${current.name}'s role to ${input.role}`;
+      await audit(req, input.status ? (input.status === 'disabled' ? 'staff.removed' : 'staff.restored') : 'staff.role_changed', what, { target_type: 'user', target_id: id, changes }, tx);
+    }
+    return after;
   });
   if (input.status === 'disabled') await r.sessions.revokeAllForUser(id); // signed out at once
   req.log.info({ store_id: req.store!.id, user_id: id, ...input }, 'staff changed');

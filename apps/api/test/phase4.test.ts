@@ -1,0 +1,202 @@
+import { hash } from '@node-rs/argon2';
+import { MongoMemoryReplSet } from 'mongodb-memory-server';
+import request from 'supertest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createApp } from '../src/app.js';
+import { cache } from '../src/cache.js';
+import { connect, disconnect, models, plans, platformAdmins, stores } from '../src/db.js';
+import { sent } from '../src/email.js';
+import { createStore } from '../src/routes/signup.js';
+import { base32Decode, hotp, step } from '../src/totp.js';
+
+const app = createApp();
+let rs: MongoMemoryReplSet;
+const PASSWORD = 'correct-horse-battery';
+
+const call = (sub: string, method: 'get' | 'post' | 'patch' | 'put' | 'delete', url: string, token?: string) => {
+  const r = request(app)[method](url).set('Host', `${sub}.shop.test`);
+  return token ? r.set('Authorization', `Bearer ${token}`) : r;
+};
+async function login(sub: string, email: string, password = PASSWORD, code?: string) {
+  const res = await call(sub, 'post', '/api/v1/auth/login').send({ email, password, code });
+  expect(res.status, JSON.stringify(res.body)).toBe(200);
+  return res.body.access_token as string;
+}
+const ids: Record<string, string> = {};
+async function newStore(sub: string, planCode = 'pro') {
+  const plan = (await plans.all()).find((p) => p.code === planCode);
+  await createStore({ store_name: `Store ${sub}`, owner_name: `Owner ${sub}`, email: `o@${sub}.test`, password: PASSWORD, subdomain: sub, business_type: 'other', plan_id: plan?.id });
+  ids[sub] = (await stores.bySubdomain(sub))!.id;
+  return login(sub, `o@${sub}.test`);
+}
+const codeFor = (secret: string, offsetSteps = 0) => hotp(base32Decode(secret), step() + offsetSteps);
+const admin = (method: 'get' | 'post' | 'patch' | 'delete', url: string, token: string) =>
+  request(app)[method](`/api/admin/v1${url}`).set('Host', 'admin.shop.test').set('Authorization', `Bearer ${token}`);
+
+let owner: string;
+beforeAll(async () => {
+  rs = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' } });
+  await connect(rs.getUri('p4'));
+  const { ensurePlans } = await import('../src/billing.js');
+  await ensurePlans();
+  await platformAdmins.insert({ email: 'root@platform.test', name: 'Root', password_hash: await hash('admin-password-long') });
+  owner = await newStore('alpha');
+}, 120_000);
+afterAll(async () => {
+  await disconnect();
+  await rs?.stop();
+});
+// These tests log in far more often than a person would; reset the login counters between them.
+afterEach(async () => {
+  vi.restoreAllMocks();
+  const ips = ['::ffff:127.0.0.1', '127.0.0.1', '::1'];
+  await cache.del(...Object.values(ids).flatMap((id) => [`rl:login:acct:${id}:o@${Object.keys(ids).find((k) => ids[k] === id)}.test`]),
+    ...ips.flatMap((ip) => [`rl:login:ip:${ip}`, `rl:admin-login:ip:${ip}`]), 'rl:admin-login:acct:root@platform.test');
+});
+
+describe('password reset', () => {
+  it('emails a one-hour link, works once, signs out everywhere, and never reveals whether an email exists', async () => {
+    const unknown = await call('alpha', 'post', '/api/v1/auth/forgot-password').send({ email: 'nobody@alpha.test' });
+    expect(unknown.status).toBe(204);
+    const before = sent.length;
+    expect((await call('alpha', 'post', '/api/v1/auth/forgot-password').send({ email: 'O@alpha.test' })).status).toBe(204);
+    expect(sent.length).toBe(before + 1);
+    const token = /token=([\w-]+)/.exec(sent.at(-1)!.text)![1];
+
+    const agent = request.agent(app); // a logged-in browser whose refresh cookie must stop working
+    await agent.post('/api/v1/auth/login').set('Host', 'alpha.shop.test').send({ email: 'o@alpha.test', password: PASSWORD });
+
+    expect((await call('alpha', 'post', '/api/v1/auth/reset-password').send({ token, password: 'short' })).status).toBe(400);
+    expect((await call('alpha', 'post', '/api/v1/auth/reset-password').send({ token, password: 'a-brand-new-password' })).status).toBe(204);
+    expect((await call('alpha', 'post', '/api/v1/auth/reset-password').send({ token, password: 'another-new-password' })).body.error.code).toBe('RESET_INVALID');
+    expect((await agent.post('/api/v1/auth/refresh').set('Host', 'alpha.shop.test')).status).toBe(401);
+    expect((await call('alpha', 'post', '/api/v1/auth/login').send({ email: 'o@alpha.test', password: PASSWORD })).status).toBe(401);
+    owner = await login('alpha', 'o@alpha.test', 'a-brand-new-password');
+
+    // a reset link from one store does nothing on another
+    await newStore('beta');
+    await call('beta', 'post', '/api/v1/auth/forgot-password').send({ email: 'o@beta.test' });
+    const betaToken = /token=([\w-]+)/.exec(sent.at(-1)!.text)![1];
+    expect((await call('alpha', 'post', '/api/v1/auth/reset-password').send({ token: betaToken, password: 'cross-store-attempt' })).status).toBe(400);
+
+    const log = await call('alpha', 'get', '/api/v1/store/audit', owner);
+    expect(log.body.items.some((e: { action: string }) => e.action === 'security.password_reset')).toBe(true);
+  });
+});
+
+describe('two-factor login', () => {
+  let secret = '';
+  let recovery: string[] = [];
+  it('turns on only with a correct code, then login needs a code', async () => {
+    const setup = await call('alpha', 'post', '/api/v1/auth/2fa/setup', owner);
+    expect(setup.status).toBe(200);
+    expect(setup.body.qr_svg).toContain('<svg');
+    secret = setup.body.secret;
+    expect((await call('alpha', 'post', '/api/v1/auth/2fa/enable', owner).send({ code: '000000' })).status).toBe(400);
+    const on = await call('alpha', 'post', '/api/v1/auth/2fa/enable', owner).send({ code: codeFor(secret) });
+    expect(on.status).toBe(200);
+    recovery = on.body.recovery_codes;
+    expect(recovery).toHaveLength(10);
+    const stored = await models.User.findOne({ store_id: ids.alpha, role: 'owner' }).lean();
+    expect(stored!.totp_secret_enc).not.toContain(secret); // encrypted at rest
+
+    const noCode = await call('alpha', 'post', '/api/v1/auth/login').send({ email: 'o@alpha.test', password: 'a-brand-new-password' });
+    expect([noCode.status, noCode.body.error.code]).toEqual([401, 'TWO_FACTOR_REQUIRED']);
+    const wrong = await call('alpha', 'post', '/api/v1/auth/login').send({ email: 'o@alpha.test', password: 'a-brand-new-password', code: '123456' });
+    expect(wrong.body.error.code).toBe('TWO_FACTOR_INVALID');
+    // The code used to turn it on cannot be replayed; the next step's code works once.
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now + 30_000);
+    const next = codeFor(secret);
+    owner = await login('alpha', 'o@alpha.test', 'a-brand-new-password', next);
+    const replay = await call('alpha', 'post', '/api/v1/auth/login').send({ email: 'o@alpha.test', password: 'a-brand-new-password', code: next });
+    expect(replay.body.error.code).toBe('TWO_FACTOR_INVALID');
+  });
+
+  it('accepts each recovery code once', async () => {
+    await login('alpha', 'o@alpha.test', 'a-brand-new-password', recovery[0].toLowerCase());
+    const again = await call('alpha', 'post', '/api/v1/auth/login').send({ email: 'o@alpha.test', password: 'a-brand-new-password', code: recovery[0] });
+    expect(again.body.error.code).toBe('TWO_FACTOR_INVALID');
+  });
+
+  it('turns off only with the password and a code', async () => {
+    expect((await call('alpha', 'post', '/api/v1/auth/2fa/disable', owner).send({ password: 'wrong-password', code: recovery[1] })).status).toBe(400);
+    expect((await call('alpha', 'post', '/api/v1/auth/2fa/disable', owner).send({ password: 'a-brand-new-password', code: recovery[1] })).status).toBe(204);
+    owner = await login('alpha', 'o@alpha.test', 'a-brand-new-password');
+    const actions = (await call('alpha', 'get', '/api/v1/store/audit', owner)).body.items.map((e: { action: string }) => e.action);
+    expect(actions).toEqual(expect.arrayContaining(['security.two_factor_enabled', 'security.recovery_code_used', 'security.two_factor_disabled']));
+  });
+
+  it('works for platform admins too, and an admin can reset a locked-out owner', async () => {
+    const first = await request(app).post('/api/admin/v1/auth/login').set('Host', 'admin.shop.test').send({ email: 'root@platform.test', password: 'admin-password-long' });
+    let token = first.body.access_token;
+    const s = (await admin('post', '/auth/2fa/setup', token)).body.secret;
+    expect((await admin('post', '/auth/2fa/enable', token).send({ code: codeFor(s) })).status).toBe(200);
+    const need = await request(app).post('/api/admin/v1/auth/login').set('Host', 'admin.shop.test').send({ email: 'root@platform.test', password: 'admin-password-long' });
+    expect(need.body.error.code).toBe('TWO_FACTOR_REQUIRED');
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+    const ok = await request(app).post('/api/admin/v1/auth/login').set('Host', 'admin.shop.test').send({ email: 'root@platform.test', password: 'admin-password-long', code: codeFor(s) });
+    expect(ok.status).toBe(200);
+    token = ok.body.access_token;
+    vi.restoreAllMocks();
+
+    // owner turns 2FA on again and "loses the phone"
+    const s2 = (await call('alpha', 'post', '/api/v1/auth/2fa/setup', owner)).body.secret;
+    await call('alpha', 'post', '/api/v1/auth/2fa/enable', owner).send({ code: codeFor(s2) });
+    const reset = await admin('post', `/stores/${ids.alpha}/reset-owner-2fa`, token);
+    expect(reset.status).toBe(200);
+    expect(reset.body.owner.two_factor).toBe(false);
+    owner = await login('alpha', 'o@alpha.test', 'a-brand-new-password');
+    const trail = await admin('get', `/audit?store_id=${ids.alpha}`, token);
+    expect(trail.body.items[0]).toMatchObject({ action: 'admin.owner_two_factor_reset', actor_type: 'admin', actor_name: 'Root' });
+    const adminTrail = await admin('get', '/audit', token);
+    expect(adminTrail.body.items.map((e: { action: string }) => e.action)).toContain('admin.two_factor_enabled');
+  });
+});
+
+describe('cross-site requests', () => {
+  it('refuses writes whose Origin is another site, allows same-site and non-browser writes', async () => {
+    const evil = await call('alpha', 'post', '/api/v1/auth/logout').set('Origin', 'https://evil.example');
+    expect([evil.status, evil.body.error.code]).toEqual([403, 'BAD_ORIGIN']);
+    const otherStore = await call('alpha', 'post', '/api/v1/auth/logout').set('Origin', 'http://beta.shop.test');
+    expect(otherStore.status).toBe(403);
+    expect((await call('alpha', 'post', '/api/v1/auth/logout').set('Origin', 'http://alpha.shop.test')).status).toBe(204);
+    expect((await call('alpha', 'post', '/api/v1/auth/logout')).status).toBe(204);
+    expect((await call('alpha', 'get', '/api/v1/storefront').set('Origin', 'https://evil.example')).status).toBe(200); // reads are fine
+  });
+});
+
+describe('audit log', () => {
+  it('records price, stock, staff, theme and settings changes with who did them', async () => {
+    const p = await call('alpha', 'post', '/api/v1/products', owner).send({ name: 'Shawl', variants: [{ sku: 'SH-1', cost_price: 1000, selling_price: 2500, quantity: 4 }] });
+    const v = p.body.variants[0];
+    await call('alpha', 'patch', `/api/v1/variants/${v.id}`, owner).send({ selling_price: 2800 });
+    await call('alpha', 'patch', `/api/v1/variants/${v.id}`, owner).send({ low_stock_level: 2 }); // not a price: not logged
+    await call('alpha', 'post', `/api/v1/variants/${v.id}/adjustments`, owner).send({ type: 'delta', amount: -1, reason: 'damaged', note: 'torn' });
+    const invited = await call('alpha', 'post', '/api/v1/staff', owner).send({ name: 'Maya', email: 'maya@alpha.test', role: 'staff' });
+    await call('alpha', 'patch', `/api/v1/staff/${invited.body.id}`, owner).send({ role: 'manager' });
+    const theme = (await call('alpha', 'get', '/api/v1/themes', owner)).body.themes[1];
+    await call('alpha', 'post', `/api/v1/themes/${theme.id}/activate`, owner);
+    await call('alpha', 'patch', '/api/v1/store', owner).send({ about: 'Handmade in Bhaktapur' });
+
+    const items = (await call('alpha', 'get', '/api/v1/store/audit', owner)).body.items as { action: string; summary: string; actor_name: string; ip?: string }[];
+    const by = (a: string) => items.filter((e) => e.action === a);
+    expect(by('variant.price_changed')).toHaveLength(1);
+    expect(by('variant.price_changed')[0].summary).toBe('Changed SH-1: price Rs 25 → Rs 28');
+    expect(by('stock.adjusted')[0].summary).toBe('Stock of SH-1 4 → 3 (damaged: torn)');
+    expect(by('staff.invited')[0].summary).toContain('Maya');
+    expect(by('staff.role_changed')[0].summary).toBe("Changed Maya's role to manager");
+    expect(by('theme.activated')[0].summary).toBe(`Made theme ${theme.name} live`);
+    expect(by('store.settings_changed')).toHaveLength(1);
+    const mine = items.filter((e) => /^(variant|stock|staff|theme|store)\./.test(e.action));
+    expect(mine.length).toBeGreaterThanOrEqual(6);
+    expect(mine.every((e) => e.actor_name === 'Owner alpha')).toBe(true);
+    expect(items.every((e) => e.ip === undefined)).toBe(true); // owners don't see IP addresses
+
+    // only the owner reads it, and only their own store's
+    const staffInvite = await models.User.findOne({ store_id: ids.alpha, email: 'maya@alpha.test' });
+    expect(staffInvite).toBeTruthy();
+    const beta = await login('beta', 'o@beta.test');
+    expect((await call('beta', 'get', '/api/v1/store/audit', beta)).body.items.some((e: { action: string }) => e.action === 'variant.price_changed')).toBe(false);
+  });
+});

@@ -1,3 +1,4 @@
+import * as Sentry from '@sentry/node';
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 import { z, type ZodType } from 'zod';
 
@@ -36,5 +37,6 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
     return;
   }
   req.log?.error({ err }, 'unhandled error');
+  Sentry.captureException(err, { tags: { request_id: String(req.id ?? '') } }); // a no-op unless SENTRY_DSN is set
   res.status(500).json({ error: { code: 'INTERNAL', message: 'Something went wrong. Please try again.' } });
 };

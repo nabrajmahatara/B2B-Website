@@ -1,8 +1,9 @@
+import { audit, diff } from '../audit.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { invalidateStore, requireRole } from '../auth.js';
 import { planFor, usage } from '../billing.js';
-import { stores } from '../db.js';
+import { auditLogs, stores } from '../db.js';
 import { parse } from '../errors.js';
 import { ownStore } from './auth.js';
 
@@ -33,7 +34,17 @@ const settingsSchema = z.object({
 }).partial();
 
 storeRouter.patch('/', requireRole('owner'), async (req, res) => {
-  const store = await stores.update(req.store!.id, parse(settingsSchema, req.body));
+  const input = parse(settingsSchema, req.body);
+  const store = await stores.update(req.store!.id, input);
+  const changes = diff(req.store!, input, Object.keys(input) as (keyof typeof input)[]);
+  if (changes) await audit(req, 'store.settings_changed', `Changed store settings (${Object.keys(changes).join(', ')})`, { target_type: 'store', target_id: store.id, changes });
   await invalidateStore(req.store!);
   res.json(ownStore(store));
+});
+
+/** The store's activity: price and stock changes, staff, themes, settings, security, and anything the platform did. */
+storeRouter.get('/audit', requireRole('owner'), async (req, res) => {
+  const q = parse(z.object({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(50) }), req.query);
+  const { items, total } = await auditLogs.forStore(req.store!.id, q);
+  res.json({ items: items.map(({ ip: _ip, ...e }) => e), total, page: q.page, limit: q.limit });
 });

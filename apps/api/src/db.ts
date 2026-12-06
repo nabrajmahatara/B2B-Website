@@ -55,7 +55,23 @@ const storeSchema = new Schema({
   status_reason: { type: String, default: '' },
   status_changed_at: { type: Date },
   delete_after: { type: Date }, // set when a store is suspended for non-payment or cancelled; data is purged after it
-}, schemaOpts).index({ status: 1, created_at: -1 }).index({ delete_after: 1 }, { partialFilterExpression: { delete_after: { $type: 'date' } } });
+  // Custom domain (plan feature): live only once the owner proves control with a DNS TXT record.
+  custom_domain: { type: String, lowercase: true, trim: true },
+  custom_domain_token: { type: String },
+  custom_domain_verified_at: { type: Date },
+  // Who the membership invoice is made out to (Nepal: buyer PAN on tax invoices).
+  billing: { legal_name: { type: String, default: '' }, pan: { type: String, default: '' }, address: { type: String, default: '' } },
+  storage_bytes: { type: Number, default: 0, min: 0 }, // uploaded images, counted against the plan's storage_mb
+}, schemaOpts).index({ status: 1, created_at: -1 }).index({ delete_after: 1 }, { partialFilterExpression: { delete_after: { $type: 'date' } } })
+  .index({ custom_domain: 1 }, { unique: true, partialFilterExpression: { custom_domain: { $type: 'string' } } });
+
+// Optional TOTP two-factor login. The secret is stored encrypted; recovery codes are stored hashed and used once.
+const twoFactorFields = {
+  totp_secret_enc: { type: String },
+  totp_enabled_at: { type: Date },
+  recovery_code_hashes: { type: [String], default: undefined },
+  totp_last_step: { type: Number }, // a code is accepted once: its time step must be newer than the last one used
+};
 
 const userSchema = tenantScoped(new Schema({
   _id: id,
@@ -66,9 +82,13 @@ const userSchema = tenantScoped(new Schema({
   status: { type: String, enum: ['active', 'invited', 'disabled'], default: 'active' },
   invite_token_hash: { type: String },
   invite_expires_at: { type: Date },
+  reset_token_hash: { type: String },
+  reset_expires_at: { type: Date },
+  ...twoFactorFields,
 }, schemaOpts))
   .index({ store_id: 1, email: 1 }, { unique: true })
-  .index({ invite_token_hash: 1 }, { unique: true, partialFilterExpression: { invite_token_hash: { $type: 'string' } } });
+  .index({ invite_token_hash: 1 }, { unique: true, partialFilterExpression: { invite_token_hash: { $type: 'string' } } })
+  .index({ reset_token_hash: 1 }, { unique: true, partialFilterExpression: { reset_token_hash: { $type: 'string' } } });
 
 const sessionSchema = tenantScoped(new Schema({
   _id: id,
@@ -281,6 +301,12 @@ const invoiceSchema = new Schema({
   status: { type: String, enum: ['open', 'paid', 'void'], default: 'open' },
   paid_at: { type: Date },
   payment_id: { type: String },
+  // Tax details as they were when the invoice was made, so later edits never change an issued invoice.
+  seller: { legal_name: String, address: String, pan: String, vat_registered: Boolean },
+  buyer: { legal_name: String, address: String, pan: String },
+  vat_rate: { type: Number, default: 0 }, // percent; prices include VAT
+  taxable_amount: { type: Number }, // amount excluding VAT, paisa
+  vat_amount: { type: Number, default: 0 },
 }, schemaOpts)
   .index({ store_id: 1, created_at: -1 })
   .index({ store_id: 1, number: 1 }, { unique: true })
@@ -309,6 +335,7 @@ const platformAdminSchema = new Schema({
   name: req(String),
   password_hash: req(String),
   status: { type: String, enum: ['active', 'disabled'], default: 'active' },
+  ...twoFactorFields,
 }, schemaOpts);
 
 const adminSessionSchema = new Schema({
@@ -341,6 +368,24 @@ const themeTemplateSchema = new Schema({
   sort: { type: Number, default: 0 },
 }, schemaOpts);
 
+// Audit log of important actions (prices, stock, staff, themes, settings, security, platform admin). Platform-level so
+// admin actions on a store and platform-wide changes (plans, templates) share one trail; append-only.
+const auditLogSchema = new Schema({
+  _id: id,
+  store_id: { type: String, immutable: true },
+  actor_type: { type: String, enum: ['user', 'admin', 'system'], required: true },
+  actor_id: { type: String },
+  actor_name: { type: String, default: '' },
+  action: req(String), // e.g. variant.price_changed, staff.role_changed, admin.store_suspended
+  target_type: { type: String },
+  target_id: { type: String },
+  summary: req(String), // one readable line, shown as-is in the dashboard and admin
+  changes: { type: Schema.Types.Mixed }, // { field: [before, after] }
+  ip: { type: String },
+}, { ...schemaOpts, timestamps: { createdAt: 'created_at', updatedAt: false } })
+  .index({ store_id: 1, created_at: -1 })
+  .index({ created_at: -1 });
+
 export const models = {
   Store: mongoose.model('Store', storeSchema, 'stores'),
   User: mongoose.model('User', userSchema, 'users'),
@@ -365,6 +410,7 @@ export const models = {
   AdminSession: mongoose.model('AdminSession', adminSessionSchema, 'admin_sessions'),
   SupportRequest: mongoose.model('SupportRequest', supportRequestSchema, 'support_requests'),
   ThemeTemplate: mongoose.model('ThemeTemplate', themeTemplateSchema, 'theme_templates'),
+  AuditLog: mongoose.model('AuditLog', auditLogSchema, 'audit_logs'),
 };
 
 export async function connect(url: string) {
@@ -386,6 +432,8 @@ export type Store = Stamps & {
   timezone: string; currency: string; default_locale: 'en' | 'ne'; theme_mode: 'manual' | 'automatic';
   active_theme_id: string; theme_version: number; about: string; contact: { email: string; phone: string; address: string };
   last_active_at?: Date; suspended_by_admin: boolean; status_reason: string; status_changed_at?: Date; delete_after?: Date;
+  custom_domain?: string; custom_domain_token?: string; custom_domain_verified_at?: Date;
+  billing: { legal_name: string; pan: string; address: string }; storage_bytes: number;
 };
 export type StoreStatus = (typeof STORE_STATUSES)[number];
 export type PlanRow = Omit<Stamps, 'id'> & PlanInput & { id: string };
@@ -395,21 +443,28 @@ export type Subscription = Stamps & {
 export type Invoice = Stamps & {
   store_id: string; number: number; plan_id: string; plan_name: string; interval: BillingInterval; amount: number; currency: string;
   period_start: Date; period_end: Date; status: 'open' | 'paid' | 'void'; paid_at?: Date; payment_id?: string;
+  seller?: { legal_name: string; address: string; pan: string; vat_registered: boolean }; buyer?: { legal_name: string; address: string; pan: string };
+  vat_rate: number; taxable_amount?: number; vat_amount: number;
 };
 export type PaymentProviderId = (typeof PAYMENT_PROVIDERS)[number];
 export type Payment = Stamps & {
   store_id: string; invoice_id: string; provider: PaymentProviderId; provider_ref?: string; amount: number;
   status: 'pending' | 'paid' | 'failed'; failure_reason?: string; raw?: unknown;
 };
-export type PlatformAdmin = Stamps & { email: string; name: string; password_hash: string; status: 'active' | 'disabled' };
+export type TwoFactor = { totp_secret_enc?: string; totp_enabled_at?: Date; recovery_code_hashes?: string[]; totp_last_step?: number };
+export type PlatformAdmin = Stamps & TwoFactor & { email: string; name: string; password_hash: string; status: 'active' | 'disabled' };
+export type AuditEntry = Omit<Stamps, 'updated_at'> & {
+  store_id?: string; actor_type: 'user' | 'admin' | 'system'; actor_id?: string; actor_name: string; action: string;
+  target_type?: string; target_id?: string; summary: string; changes?: Record<string, [unknown, unknown]>; ip?: string;
+};
 export type AdminSession = Stamps & { admin_id: string; token_hash: string; expires_at: Date; revoked_at: Date | null };
 export type SupportRequest = Stamps & { store_id: string; user_id: string; subject: string; message: string; status: 'open' | 'closed' };
 export type ThemeTemplate = Stamps & ThemeInput & { sort: number };
 export type Role = (typeof ROLES)[number];
 export type User = Stamps & {
   store_id: string; email: string; name: string; password_hash?: string; role: Role; status: 'active' | 'invited' | 'disabled';
-  invite_token_hash?: string; invite_expires_at?: Date;
-};
+  invite_token_hash?: string; invite_expires_at?: Date; reset_token_hash?: string; reset_expires_at?: Date;
+} & TwoFactor;
 export type Session = Stamps & { store_id: string; user_id: string; token_hash: string; expires_at: Date; revoked_at: Date | null };
 export type Product = Stamps & { store_id: string; name: string; description: string; category: string; images: string[]; online: boolean; status: 'active' | 'archived' };
 export type Variant = Stamps & {
@@ -493,6 +548,22 @@ class UserRepo extends TenantRepo<User> {
       { $set: { password_hash: passwordHash, status: 'active' }, $unset: { invite_token_hash: 1, invite_expires_at: 1 } },
       { returnDocument: 'after' },
     ).lean());
+  }
+  /** Claims a live password-reset token once, setting the new password in the same update. */
+  async consumeReset(tokenHash: string, passwordHash: string) {
+    return out<User>(await this.m.findOneAndUpdate(
+      this.s({ reset_token_hash: tokenHash, status: 'active', reset_expires_at: { $gt: new Date() } }),
+      { $set: { password_hash: passwordHash }, $unset: { reset_token_hash: 1, reset_expires_at: 1 } },
+      { returnDocument: 'after' },
+    ).lean());
+  }
+  /** Records a used TOTP step; false if that step (or a later one) was already used, i.e. the code is a replay. */
+  async claimTotpStep(id: string, step: number) {
+    return (await this.m.updateOne(this.s({ _id: id, $or: [{ totp_last_step: { $lt: step } }, { totp_last_step: { $exists: false } }] }), { $set: { totp_last_step: step } })).modifiedCount === 1;
+  }
+  /** Removes one unused recovery code; false if it was not there (wrong or already used). */
+  async useRecoveryCode(id: string, codeHash: string) {
+    return (await this.m.updateOne(this.s({ _id: id, recovery_code_hashes: codeHash }), { $pull: { recovery_code_hashes: codeHash } })).modifiedCount === 1;
   }
 }
 
@@ -595,6 +666,19 @@ class ThemeRepo extends TenantRepo<ThemeRow> {
 export const stores = {
   byId: async (id: string) => out<Store>(await models.Store.findById(id).lean()),
   bySubdomain: async (subdomain: string) => out<Store>(await models.Store.findOne({ subdomain }).lean()),
+  byVerifiedDomain: async (domain: string) => out<Store>(await models.Store.findOne({ custom_domain: domain, custom_domain_verified_at: { $type: 'date' } }).lean()),
+  /** Changes custom-domain fields without touching theme_version (unlike update). */
+  setDomain: async (id: string, set: { custom_domain?: string; custom_domain_token?: string; custom_domain_verified_at?: Date }) => {
+    const entries = Object.entries(set);
+    const $set = Object.fromEntries(entries.filter(([, v]) => v !== undefined));
+    const $unset = Object.fromEntries(entries.filter(([, v]) => v === undefined).map(([k]) => [k, 1]));
+    return out<Store>(await models.Store.findOneAndUpdate({ _id: id }, { ...(Object.keys($set).length && { $set }), ...(Object.keys($unset).length && { $unset }) }, { returnDocument: 'after' }).lean());
+  },
+  /** storage_bytes += delta, refused (null) if it would pass maxBytes. One atomic update, so concurrent uploads cannot overshoot. */
+  addStorage: async (id: string, delta: number, maxBytes: number | null) => out<Store>(await models.Store.findOneAndUpdate(
+    { _id: id, ...(delta > 0 && maxBytes !== null && { storage_bytes: { $lte: maxBytes - delta } }) },
+    { $inc: { storage_bytes: delta } }, { returnDocument: 'after' },
+  ).lean()),
   insert: async (doc: Partial<Store>, tx?: Tx) => {
     const { id: _id, ...rest } = doc;
     const [d] = await models.Store.create([{ ...rest, _id }], { session: tx });
@@ -726,6 +810,36 @@ export const platformAdmins = {
   byId: async (id: string) => out<PlatformAdmin>(await models.PlatformAdmin.findById(id).lean()),
   insert: async (doc: Partial<PlatformAdmin>) => out<PlatformAdmin>(await models.PlatformAdmin.create(doc)),
   setPassword: (email: string, passwordHash: string) => models.PlatformAdmin.updateOne({ email }, { $set: { password_hash: passwordHash, status: 'active' } }),
+  update: async (id: string, set: Partial<PlatformAdmin>) => {
+    const entries = Object.entries(set);
+    const $set = Object.fromEntries(entries.filter(([, v]) => v !== undefined));
+    const $unset = Object.fromEntries(entries.filter(([, v]) => v === undefined).map(([k]) => [k, 1]));
+    return out<PlatformAdmin>(await models.PlatformAdmin.findOneAndUpdate({ _id: id }, { ...(Object.keys($set).length && { $set }), ...(Object.keys($unset).length && { $unset }) }, { returnDocument: 'after' }).lean());
+  },
+  claimTotpStep: async (id: string, step: number) =>
+    (await models.PlatformAdmin.updateOne({ _id: id, $or: [{ totp_last_step: { $lt: step } }, { totp_last_step: { $exists: false } }] }, { $set: { totp_last_step: step } })).modifiedCount === 1,
+  useRecoveryCode: async (id: string, codeHash: string) =>
+    (await models.PlatformAdmin.updateOne({ _id: id, recovery_code_hashes: codeHash }, { $pull: { recovery_code_hashes: codeHash } })).modifiedCount === 1,
+};
+
+export const auditLogs = {
+  record: async (e: Omit<AuditEntry, "id" | "created_at">, tx?: Tx) => { await (models.AuditLog as Model<Doc>).create([e], { session: tx }); },
+  forStore: async (storeId: string, page: Page) => {
+    const [items, total] = await Promise.all([
+      models.AuditLog.find({ store_id: storeId }).sort({ created_at: -1 }).skip((page.page - 1) * page.limit).limit(page.limit).lean(),
+      models.AuditLog.countDocuments({ store_id: storeId }),
+    ]);
+    return { items: items.map((d: Doc) => out<AuditEntry>(d)), total };
+  },
+  /** Everything platform admins did, across stores and platform-wide settings. */
+  byAdmins: async (page: Page) => {
+    const filter = { actor_type: 'admin' };
+    const [items, total] = await Promise.all([
+      models.AuditLog.find(filter).sort({ created_at: -1 }).skip((page.page - 1) * page.limit).limit(page.limit).lean(),
+      models.AuditLog.countDocuments(filter),
+    ]);
+    return { items: items.map((d: Doc) => out<AuditEntry>(d)), total };
+  },
 };
 
 export const adminSessions = {
