@@ -62,6 +62,8 @@ export type PlanInfo = { id: string; code: string; name: string; description: st
 export type Invoice = {
   id: string; number: number; plan_name: string; interval: 'monthly' | 'annual'; amount: number; currency: string;
   period_start: string; period_end: string; status: 'open' | 'paid' | 'void'; paid_at?: string; created_at: string;
+  seller?: { legal_name: string; address: string; pan: string; vat_registered: boolean }; buyer?: { legal_name: string; address: string; pan: string };
+  vat_rate?: number; taxable_amount?: number; vat_amount?: number;
 };
 export type Payment = { id: string; invoice_id: string; provider: string; amount: number; status: 'pending' | 'paid' | 'failed'; failure_reason?: string; created_at: string };
 export type Billing = {
@@ -69,5 +71,7 @@ export type Billing = {
   current_period_end: string; cancel_at_period_end: boolean; past_due_since: string | null; read_only_on: string | null; suspend_on: string | null;
   delete_after: string | null; usage: Record<keyof Limits, number>; plans: PlanInfo[]; open_invoice: Invoice | null;
   invoices: Invoice[]; payments: Payment[]; providers: { id: string; label: string }[];
+  details: BillingDetails;
 };
+export type BillingDetails = { legal_name: string; pan: string; address: string };
 export type StorePlan = { plan: { code: string; name: string; features: string[]; limits: Limits }; usage: Record<keyof Limits, number>; current_period_end: string };

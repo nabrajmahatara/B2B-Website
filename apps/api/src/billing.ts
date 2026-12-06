@@ -152,17 +152,34 @@ defineTask('billing_email', async (d) => {
 });
 
 // ---------- Invoices ----------
+/**
+ * Seller, buyer and VAT as they are now, copied onto each invoice. Prices include VAT, so the VAT is taken out of the
+ * total: taxable = total x 100 / (100 + rate), rounded to the paisa, and VAT is the rest (the two always add up).
+ */
+export function taxDetails(store: Pick<Store, 'name' | 'contact' | 'billing'>, amount: number) {
+  const rate = config.PLATFORM_VAT_REGISTERED ? config.VAT_RATE : 0;
+  const taxable = Math.round((amount * 100) / (100 + rate));
+  const b = store.billing;
+  return {
+    seller: { legal_name: config.PLATFORM_LEGAL_NAME || config.PLATFORM_NAME, address: config.PLATFORM_ADDRESS, pan: config.PLATFORM_PAN ?? '', vat_registered: config.PLATFORM_VAT_REGISTERED },
+    buyer: { legal_name: b?.legal_name || store.name, address: b?.address || store.contact.address, pan: b?.pan ?? '' },
+    vat_rate: rate, taxable_amount: taxable, vat_amount: amount - taxable,
+  };
+}
+
 /** The open invoice for the store's next period, created if missing. Safe to call concurrently. */
 export async function ensureInvoice(storeId: string): Promise<{ invoice: Invoice; created: boolean } | null> {
   const { sub, plan } = await planFor(storeId);
   if (sub.cancel_at_period_end) return null;
   const existing = (await invoices.openForStore(storeId))[0];
   if (existing) return { invoice: existing, created: false };
+  const store = (await stores.byId(storeId))!;
+  const amount = planPrice(plan, sub.interval);
   try {
     const invoice = await transaction(async (tx) => invoices.insert({
       store_id: storeId, number: await repos(storeId).counters.next('invoice', tx), plan_id: plan.id, plan_name: plan.name,
-      interval: sub.interval, amount: planPrice(plan, sub.interval), period_start: sub.current_period_end,
-      period_end: addInterval(sub.current_period_end, sub.interval),
+      interval: sub.interval, amount, period_start: sub.current_period_end,
+      period_end: addInterval(sub.current_period_end, sub.interval), ...taxDetails(store, amount),
     }, tx));
     return { invoice, created: true };
   } catch (e) {

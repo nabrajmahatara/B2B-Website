@@ -28,10 +28,11 @@ export function DomainCard() {
       )}
       {included && d && !d.domain && (
         <form className="mt-3 flex max-w-lg flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
-          <Field label="Domain" hint="One you own, for example shop.yourname.com" error={add.error instanceof ApiError ? add.error.fields?.domain : undefined}>
-            {(id, hint) => <Input id={id} aria-describedby={hint} className="w-72" required placeholder="shop.yourname.com" value={domain} onChange={(e) => setDomain(e.target.value)} />}
+          <Field label="Domain" error={add.error instanceof ApiError ? add.error.fields?.domain : undefined}>
+            {(id) => <Input id={id} aria-describedby="domain-hint" className="w-72" required placeholder="shop.yourname.com" value={domain} onChange={(e) => setDomain(e.target.value)} />}
           </Field>
           <Button type="submit" disabled={add.isPending}>Add domain</Button>
+          <p id="domain-hint" className="w-full text-xs text-ink/60">A domain you own. You will add two DNS records where you bought it.</p>
         </form>
       )}
       {add.isError && !(add.error instanceof ApiError && add.error.fields?.domain) && <div className="mt-3"><Alert>{errMsg(add.error)}</Alert></div>}

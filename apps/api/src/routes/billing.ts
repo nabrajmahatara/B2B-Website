@@ -1,9 +1,9 @@
-import { audit } from '../audit.js';
+import { audit, diff } from '../audit.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { BILLING_INTERVALS } from '@platform/shared';
 import { limit, requireRole } from '../auth.js';
-import { applyCheck, changePlan, ensureInvoice, planFor, usage } from '../billing.js';
+import { applyCheck, changePlan, ensureInvoice, planFor, taxDetails, usage } from '../billing.js';
 import { config } from '../config.js';
 import { invoices, payments, plans, stores, subscriptions } from '../db.js';
 import { AppError, notFound, parse } from '../errors.js';
@@ -34,6 +34,7 @@ async function summary(storeId: string) {
     open_invoice: invs.find((i) => i.status === 'open') ?? null,
     invoices: invs, payments: pays,
     providers: providers().map((p) => ({ id: p.id, label: p.label })),
+    details: { legal_name: store!.billing?.legal_name ?? '', pan: store!.billing?.pan ?? '', address: store!.billing?.address ?? '' },
   };
 }
 
@@ -45,6 +46,23 @@ billingRouter.get('/invoices/:id', async (req, res) => {
   const inv = await invoices.byId(req.store!.id, String(req.params.id));
   if (!inv) throw notFound('Invoice');
   res.json({ ...inv, store: { name: req.store!.name, subdomain: req.store!.subdomain, contact: req.store!.contact }, platform: config.PLATFORM_NAME });
+});
+
+const detailsSchema = z.object({
+  legal_name: z.string().trim().max(160),
+  pan: z.union([z.literal(''), z.string().trim().regex(/^\d{9}$/, 'A PAN is 9 digits')]),
+  address: z.string().trim().max(300),
+});
+
+/** Who membership invoices are made out to. A PAN lets the business claim the VAT. */
+billingRouter.put('/details', async (req, res) => {
+  const billing = parse(detailsSchema, req.body);
+  const before = await stores.byId(req.store!.id);
+  const store = await stores.setBilling(req.store!.id, billing);
+  await invoices.setBuyerOnOpen(store.id, taxDetails(store, 0).buyer);
+  const changes = diff(before!.billing ?? { legal_name: '', pan: '', address: '' }, billing, ['legal_name', 'pan', 'address']);
+  if (changes) await audit(req, 'billing.details_changed', `Changed invoice details (${Object.keys(changes).join(', ')})`, { target_type: 'store', target_id: store.id, changes });
+  res.json(await summary(req.store!.id));
 });
 
 /** Starts paying the open invoice (made now if needed). The response tells the browser where to send the payer. */

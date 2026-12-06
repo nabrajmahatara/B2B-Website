@@ -687,6 +687,8 @@ export const stores = {
     const [d] = await models.Store.create([{ ...rest, _id }], { session: tx });
     return out<Store>(d);
   },
+  /** Who membership invoices are made out to (no theme_version bump). */
+  setBilling: async (id: string, billing: NonNullable<Store['billing']>) => out<Store>(await models.Store.findOneAndUpdate({ _id: id }, { $set: { billing } }, { returnDocument: 'after' }).lean()),
   update: async (id: string, set: Partial<Store>, tx?: Tx) =>
     out<Store>(await models.Store.findOneAndUpdate({ _id: id }, { $set: set, $inc: { theme_version: 1 } }, { returnDocument: 'after', session: tx }).lean()),
   /**
@@ -793,6 +795,8 @@ export const invoices = {
     return { total: r?.total ?? 0, count: r?.n ?? 0 };
   },
   voidOpen: (storeId: string, tx?: Tx) => models.Invoice.updateMany({ store_id: storeId, status: 'open' }, { $set: { status: 'void' } }, { session: tx }),
+  /** An unpaid invoice is not final yet: it follows the store's latest billing details. */
+  setBuyerOnOpen: (storeId: string, buyer: NonNullable<Invoice['buyer']>) => models.Invoice.updateMany({ store_id: storeId, status: 'open' }, { $set: { buyer } }),
 };
 
 export const payments = {

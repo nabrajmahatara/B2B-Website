@@ -340,3 +340,36 @@ describe('custom domains', () => {
     expect(actions).toEqual(expect.arrayContaining(['store.domain_set', 'store.domain_verified']));
   });
 });
+
+describe('PAN and VAT on membership invoices', () => {
+  it('splits VAT out of the VAT-inclusive price so the parts add up exactly', async () => {
+    const { taxDetails } = await import('../src/billing.js');
+    for (const amount of [99900, 249900, 2499000, 1, 0, 113]) {
+      const t = taxDetails({ name: 'S', contact: { email: '', phone: '', address: '' }, billing: { legal_name: '', pan: '', address: '' } }, amount);
+      expect(t.taxable_amount + t.vat_amount).toBe(amount);
+      expect(Math.abs(t.vat_amount - t.taxable_amount * 0.13)).toBeLessThanOrEqual(1);
+    }
+    expect(taxDetails({ name: 'S', contact: { email: '', phone: '', address: '' } }, 99900)).toMatchObject({ vat_rate: 13, taxable_amount: 88407, vat_amount: 11493 });
+  });
+
+  it('puts the seller and buyer PAN and the VAT on the invoice, and follows edits until it is paid', async () => {
+    expect((await call('alpha', 'put', '/api/v1/billing/details', owner).send({ legal_name: 'Alpha Traders', pan: '12345', address: 'Patan' })).body.error.details.fields.pan).toBe('A PAN is 9 digits');
+    const saved = await call('alpha', 'put', '/api/v1/billing/details', owner).send({ legal_name: 'Alpha Traders Pvt. Ltd.', pan: '305678912', address: 'Mangal Bazar, Patan' });
+    expect(saved.status).toBe(200);
+    expect(saved.body.details).toEqual({ legal_name: 'Alpha Traders Pvt. Ltd.', pan: '305678912', address: 'Mangal Bazar, Patan' });
+
+    const { ensureInvoice } = await import('../src/billing.js');
+    const { invoice } = (await ensureInvoice(ids.alpha))!;
+    const inv = (await call('alpha', 'get', `/api/v1/billing/invoices/${invoice.id}`, owner)).body;
+    expect(inv.seller).toEqual({ legal_name: 'Platform Pvt. Ltd.', address: 'Lalitpur', pan: '601234567', vat_registered: true });
+    expect(inv.buyer).toEqual({ legal_name: 'Alpha Traders Pvt. Ltd.', address: 'Mangal Bazar, Patan', pan: '305678912' });
+    expect(inv.vat_rate).toBe(13);
+    expect(inv.taxable_amount + inv.vat_amount).toBe(inv.amount);
+
+    await call('alpha', 'put', '/api/v1/billing/details', owner).send({ legal_name: 'Alpha Traders Pvt. Ltd.', pan: '305678913', address: 'Mangal Bazar, Patan' });
+    expect((await call('alpha', 'get', `/api/v1/billing/invoices/${invoice.id}`, owner)).body.buyer.pan).toBe('305678913');
+    await models.Invoice.updateOne({ _id: invoice.id, store_id: ids.alpha }, { status: 'paid', paid_at: new Date() });
+    await call('alpha', 'put', '/api/v1/billing/details', owner).send({ legal_name: 'Changed later', pan: '', address: '' });
+    expect((await call('alpha', 'get', `/api/v1/billing/invoices/${invoice.id}`, owner)).body.buyer.pan).toBe('305678913'); // issued invoices never change
+  });
+});

@@ -2,8 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 import { formatMoney } from '@platform/shared';
-import { Alert, Badge, Button, Card } from '@platform/ui';
-import { api, send, type Billing, type Invoice, type Limits, type PlanInfo } from './api';
+import { Alert, Badge, Button, Card, Field, Input } from '@platform/ui';
+import { api, ApiError, send, type Billing, type BillingDetails, type Invoice, type Limits, type PlanInfo } from './api';
 import { PageTitle, useAuth } from './main';
 import { errMsg } from './sales';
 
@@ -146,6 +146,7 @@ export function BillingPage() {
           )}
         </Card>
       </div>
+      <InvoiceDetails details={b.details} onSaved={(nb) => qc.setQueryData(['billing'], nb)} />
     </>
   );
 }
@@ -208,23 +209,66 @@ export function InvoicePage() {
   if (q.isPending) return <p className="text-sm text-ink/60">Loading…</p>;
   if (q.isError) return <Alert>{errMsg(q.error)}</Alert>;
   const i = q.data;
+  const vat = !!i.seller?.vat_registered && i.taxable_amount !== undefined;
   return (
     <>
       <PageTitle title={`Invoice #${i.number}`}><Button variant="secondary" className="print:hidden" onClick={() => print()}>Print / save as PDF</Button></PageTitle>
       <Link to="/billing" className="mb-4 inline-block text-sm underline print:hidden">← Billing</Link>
       <Card className="max-w-2xl p-8">
         <div className="flex justify-between gap-4">
-          <div><p className="text-lg font-semibold">{i.platform}</p><p className="text-sm text-ink/60">Membership invoice</p></div>
+          <div className="text-sm">
+            <p className="text-lg font-semibold">{i.seller?.legal_name || i.platform}</p>
+            {i.seller?.address && <p>{i.seller.address}</p>}
+            {i.seller?.pan && <p>PAN {i.seller.pan}</p>}
+            <p className="mt-1 text-ink/60">{vat ? 'Tax invoice' : 'Invoice'}, membership</p>
+          </div>
           <div className="text-right text-sm"><p className="font-semibold">#{i.number}</p><p>Issued {date(i.created_at)}</p><Badge tone={i.status === 'paid' ? 'green' : i.status === 'open' ? 'amber' : 'neutral'}>{i.status}</Badge></div>
         </div>
-        <div className="mt-6 text-sm"><p className="text-ink/60">Billed to</p><p className="font-medium">{i.store.name}</p><p>{i.store.contact.address}</p><p>{i.store.contact.email}</p></div>
+        <div className="mt-6 text-sm">
+          <p className="text-ink/60">Billed to</p>
+          <p className="font-medium">{i.buyer?.legal_name || i.store.name}</p>
+          <p>{i.buyer?.address || i.store.contact.address}</p>
+          {i.buyer?.pan && <p>PAN {i.buyer.pan}</p>}
+          <p>{i.store.contact.email}</p>
+        </div>
         <table className="mt-6 w-full text-sm">
           <thead className="border-b border-line text-left text-ink/60"><tr><th className="py-2 font-medium">Description</th><th className="py-2 text-right font-medium">Amount</th></tr></thead>
-          <tbody><tr className="border-b border-line"><td className="py-3">{i.plan_name} plan ({i.interval === 'annual' ? 'yearly' : 'monthly'}), {date(i.period_start)} – {date(i.period_end)}</td><td className="py-3 text-right tabular-nums">{npr(i.amount)}</td></tr></tbody>
-          <tfoot><tr><td className="py-3 font-semibold">Total</td><td className="py-3 text-right font-semibold tabular-nums">{npr(i.amount)}</td></tr></tfoot>
+          <tbody><tr className="border-b border-line"><td className="py-3">{i.plan_name} plan ({i.interval === 'annual' ? 'yearly' : 'monthly'}), {date(i.period_start)} – {date(i.period_end)}</td><td className="py-3 text-right tabular-nums">{npr(vat ? i.taxable_amount! : i.amount)}</td></tr></tbody>
+          <tfoot>
+            {vat && (
+              <>
+                <tr><td className="pt-3 text-ink/70">Taxable amount</td><td className="pt-3 text-right tabular-nums">{npr(i.taxable_amount!)}</td></tr>
+                <tr><td className="py-1 text-ink/70">VAT {i.vat_rate}%</td><td className="py-1 text-right tabular-nums">{npr(i.vat_amount ?? 0)}</td></tr>
+              </>
+            )}
+            <tr><td className="py-3 font-semibold">Total</td><td className="py-3 text-right font-semibold tabular-nums">{npr(i.amount)}</td></tr>
+          </tfoot>
         </table>
         {i.paid_at && <p className="mt-4 text-sm">Paid on {date(i.paid_at)}.</p>}
       </Card>
     </>
+  );
+}
+
+/** Name, PAN and address printed on membership invoices. */
+function InvoiceDetails({ details, onSaved }: { details: BillingDetails; onSaved: (b: Billing) => void }) {
+  const [form, setForm] = useState(details);
+  const save = useMutation({ mutationFn: () => send<Billing>('PUT', '/billing/details', form), onSuccess: onSaved });
+  const fe = save.error instanceof ApiError ? save.error.fields ?? {} : {};
+  return (
+    <Card className="mt-5 max-w-2xl p-5">
+      <h2 className="font-semibold">Invoice details</h2>
+      <p className="mt-1 text-sm text-ink/70">Printed on your membership invoices. Add your PAN if your business is registered, so you can claim the VAT.</p>
+      <form className="mt-4 space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+        {save.isSuccess && <Alert tone="green">Invoice details saved</Alert>}
+        {save.isError && !Object.keys(fe).length && <Alert>{errMsg(save.error)}</Alert>}
+        <div className="grid gap-3 sm:grid-cols-[1fr_12rem]">
+          <Field label="Business name" hint="Leave empty to use the store name" error={fe.legal_name}>{(id, h) => <Input id={id} aria-describedby={h} value={form.legal_name} onChange={(e) => setForm({ ...form, legal_name: e.target.value })} />}</Field>
+          <Field label="PAN" hint="9 digits" error={fe.pan}>{(id, h) => <Input id={id} aria-describedby={h} inputMode="numeric" maxLength={9} value={form.pan} onChange={(e) => setForm({ ...form, pan: e.target.value.replace(/\D/g, '') })} />}</Field>
+        </div>
+        <Field label="Address" error={fe.address}>{(id) => <Input id={id} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />}</Field>
+        <Button type="submit" variant="secondary" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save invoice details'}</Button>
+      </form>
+    </Card>
   );
 }
