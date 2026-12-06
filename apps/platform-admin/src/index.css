@@ -1,0 +1,20 @@
+@import "tailwindcss";
+@import "@platform/ui/theme.css";
+@source "../../../packages/ui/src";
+
+@theme inline {
+  --color-t-bg: var(--t-background);
+  --color-t-card: var(--t-card);
+  --color-t-text: var(--t-text);
+  --color-t-soft: var(--t-soft-text);
+  --color-t-accent: var(--t-accent);
+  --color-t-on-accent: var(--t-on-accent);
+  --color-t-border: var(--t-border);
+  --color-t-header: var(--t-header-bg);
+  --color-t-header-text: var(--t-header-text);
+  --color-t-footer: var(--t-footer-bg);
+  --color-t-footer-text: var(--t-footer-text);
+  --radius-t: var(--t-radius);
+  --font-t-heading: var(--t-font-heading);
+  --font-t-body: var(--t-font-body);
+}
