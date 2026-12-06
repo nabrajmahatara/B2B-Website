@@ -1,9 +1,10 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ADJUST_REASONS, formatMoney, parseMoney } from '@platform/shared';
 import { Alert, Badge, Button, Card, Field, Input, Select, Textarea } from '@platform/ui';
-import { api, ApiError, send } from './api';
+import { api, ApiError, download, send } from './api';
+import { useJob } from './reports';
 import { can, PageTitle, useAuth } from './main';
 
 type Variant = {
@@ -36,7 +37,13 @@ export function Products() {
 
   return (
     <>
-      <PageTitle title="Inventory">{can(user, 'owner', 'manager') && <Link to="/products/new"><Button>Add product</Button></Link>}</PageTitle>
+      <PageTitle title="Inventory">
+        {can(user, 'owner', 'manager') && <>
+          <Button variant="secondary" onClick={() => download('/products/export')}>Export CSV</Button>
+          <CsvImport />
+          <Link to="/products/new"><Button>Add product</Button></Link>
+        </>}
+      </PageTitle>
       <div className="mb-4 flex flex-wrap gap-2">
         <form role="search" onSubmit={(e) => { e.preventDefault(); update({ search: draft.trim(), page: '' }); }} className="flex-1">
           <label htmlFor="psearch" className="sr-only">Search products</label>
@@ -359,5 +366,40 @@ function History({ variantId }: { variantId: string }) {
         ))}
       </tbody>
     </table>
+  );
+}
+
+/** Upload a product CSV; it is processed in the background and the result is shown when done. */
+function CsvImport() {
+  const qc = useQueryClient();
+  const [jobId, setJobId] = useState<string | null>(null);
+  const upload = useMutation({
+    mutationFn: async (file: File) => api<{ id: string }>('/products/import', { method: 'POST', body: await file.text(), headers: { 'Content-Type': 'text/csv' } }),
+    onSuccess: (j) => setJobId(j.id),
+  });
+  const job = useJob(jobId);
+  const s = job.data?.summary as { created: number; updated: number; failed: number; errors: { row: number; message: string }[] } | undefined;
+  const busy = upload.isPending || job.data?.status === 'queued' || job.data?.status === 'running';
+  useEffect(() => { if (job.data?.status === 'done') qc.invalidateQueries({ queryKey: ['products'] }); }, [job.data?.status, qc]);
+  return (
+    <div className="relative">
+      <label className={`inline-flex h-9 cursor-pointer items-center rounded-md bg-white px-3.5 text-sm font-medium ring-1 ring-line hover:bg-paper focus-within:outline-2 focus-within:outline-accent ${busy ? 'pointer-events-none opacity-50' : ''}`}>
+        {busy ? 'Importing…' : 'Import CSV'}
+        <input type="file" accept=".csv,text/csv" className="sr-only" disabled={busy}
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) upload.mutate(f); e.target.value = ''; }} />
+      </label>
+      {(upload.isError || job.data?.status === 'failed' || s) && (
+        <div className="absolute right-0 z-10 mt-2 w-80 rounded-md border border-line bg-white p-3 text-sm shadow-lg" role="status">
+          {upload.isError && <p className="text-red-700">{errMsg(upload.error)}</p>}
+          {job.data?.status === 'failed' && <p className="text-red-700">{job.data.error}</p>}
+          {s && <>
+            <p><strong>{s.created}</strong> added, <strong>{s.updated}</strong> updated{s.failed > 0 && <>, <strong className="text-red-700">{s.failed}</strong> skipped</>}.</p>
+            {s.errors.length > 0 && <ul className="mt-2 max-h-40 list-disc overflow-auto pl-4 text-xs text-ink/70">{s.errors.map((e) => <li key={e.row}>Row {e.row}: {e.message}</li>)}</ul>}
+          </>}
+          <button className="mt-2 text-xs underline" onClick={() => { setJobId(null); upload.reset(); }}>Close</button>
+          <p className="mt-2 text-xs text-ink/50">Columns: name, sku, selling_price required; category, description, barcode, size, color, cost_price, quantity, low_stock_level, online, image_url optional.</p>
+        </div>
+      )}
+    </div>
   );
 }

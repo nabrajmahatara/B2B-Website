@@ -42,3 +42,16 @@ export async function api<T>(path: string, init: RequestInit = {}, retry = true)
 }
 export const send = <T>(method: string, path: string, body?: unknown, headers?: Record<string, string>) =>
   api<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body), headers });
+
+/** Downloads an authenticated file (CSV exports) and saves it with the server's filename. */
+export async function download(path: string, retry = true): Promise<void> {
+  const res = await fetch(`/api/v1${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (res.status === 401 && retry && (await refresh())) return download(path, false);
+  if (!res.ok) throw new ApiError(res.status, 'DOWNLOAD_FAILED', 'Could not download the file');
+  const name = /filename="?([^";]+)"?/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'export.csv';
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await res.blob()), download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+export type Job = { id: string; type: string; status: 'queued' | 'running' | 'done' | 'failed'; summary?: Record<string, unknown>; error?: string; has_output?: boolean; created_at: string };

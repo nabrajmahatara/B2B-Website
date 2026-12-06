@@ -5,7 +5,11 @@ import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useNavig
 import { formatMoney } from '@platform/shared';
 import { Alert, Badge, Button, Card, Field, Input, Select, Textarea } from '@platform/ui';
 import { api, ApiError, refresh, send, setOnExpired, setToken, type Session, type Store, type User } from './api';
+import { CustomerDetailPage, Customers } from './customers';
 import { ProductEdit, Products } from './inventory';
+import { NewPurchaseOrder, PurchaseOrderDetail, PurchaseOrders, Suppliers } from './purchasing';
+import { Reports } from './reports';
+import { OrderDetail, Orders, Pos } from './sales';
 import { Themes } from './themes';
 import './index.css';
 
@@ -74,7 +78,13 @@ function Login() {
 function Layout() {
   const { user, store, logout } = useAuth();
   const link = ({ isActive }: { isActive: boolean }) => `block rounded-md px-3 py-2 text-sm ${isActive ? 'bg-ink text-paper' : 'text-ink/80 hover:bg-ink/5'}`;
-  const nav = [['/', 'Overview'], ['/products', 'Inventory'], ...(can(user, 'owner') ? [['/themes', 'Theme editor'], ['/settings', 'Store settings']] : [])];
+  const nav = [
+    ['/', 'Overview'], ['/sell', 'Sell'], ['/orders', 'Orders'], ['/products', 'Inventory'],
+    ...(can(user, 'owner', 'manager') ? [['/purchase-orders', 'Purchasing']] : []),
+    ['/customers', 'Customers'],
+    ...(can(user, 'owner', 'manager') ? [['/reports', 'Reports']] : []),
+    ...(can(user, 'owner') ? [['/themes', 'Theme editor'], ['/settings', 'Store settings']] : []),
+  ];
   return (
     <div className="min-h-screen bg-paper font-sans text-ink md:grid md:grid-cols-[220px_1fr]">
       <aside className="border-b border-line bg-white md:min-h-screen md:border-b-0 md:border-r">
@@ -176,6 +186,9 @@ const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 10
 function OwnerOnly({ children }: { children: ReactNode }) {
   return can(useAuth().user, 'owner') ? children : <Navigate to="/" replace />;
 }
+function ManagersOnly({ children }: { children: ReactNode }) {
+  return can(useAuth().user, 'owner', 'manager') ? children : <Navigate to="/" replace />;
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -188,6 +201,16 @@ createRoot(document.getElementById('root')!).render(
             <Route path="products" element={<Products />} />
             <Route path="products/new" element={<ProductEdit />} />
             <Route path="products/:id" element={<ProductEdit />} />
+            <Route path="sell" element={<Pos />} />
+            <Route path="orders" element={<Orders />} />
+            <Route path="orders/:id" element={<OrderDetail />} />
+            <Route path="customers" element={<Customers />} />
+            <Route path="customers/:id" element={<CustomerDetailPage />} />
+            <Route path="suppliers" element={<ManagersOnly><Suppliers /></ManagersOnly>} />
+            <Route path="purchase-orders" element={<ManagersOnly><PurchaseOrders /></ManagersOnly>} />
+            <Route path="purchase-orders/new" element={<ManagersOnly><NewPurchaseOrder /></ManagersOnly>} />
+            <Route path="purchase-orders/:id" element={<ManagersOnly><PurchaseOrderDetail /></ManagersOnly>} />
+            <Route path="reports" element={<ManagersOnly><Reports /></ManagersOnly>} />
             <Route path="themes" element={<OwnerOnly><Themes /></OwnerOnly>} />
             <Route path="settings" element={<OwnerOnly><Settings /></OwnerOnly>} />
           </Route>
