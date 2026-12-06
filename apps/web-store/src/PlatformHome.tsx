@@ -1,10 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { BUSINESS_TYPES, signupSchema } from '@platform/shared';
+import { BUSINESS_TYPES, formatMoney, signupSchema } from '@platform/shared';
 import { Alert, Button, Card, Field, Input, Select } from '@platform/ui';
 import { api, ApiError, PLATFORM_NAME, ROOT_DOMAIN } from './api';
 
-type Form = { store_name: string; owner_name: string; email: string; password: string; subdomain: string; business_type: string };
-const empty: Form = { store_name: '', owner_name: '', email: '', password: '', subdomain: '', business_type: 'clothing' };
+type Form = { store_name: string; owner_name: string; email: string; password: string; subdomain: string; business_type: string; plan_id: string; interval: 'monthly' | 'annual' };
+const empty: Form = { store_name: '', owner_name: '', email: '', password: '', subdomain: '', business_type: 'clothing', plan_id: '', interval: 'monthly' };
+type PublicPlan = { id: string; name: string; description: string; monthly_price: number; annual_price: number; limits: Record<string, number | null>; features: string[] };
+const npr = (p: number) => formatMoney(p, 'NPR').replace(/\.00$/, '');
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32);
 
 /** Root domain: what the platform is, and self-service signup. */
@@ -15,7 +17,12 @@ export function PlatformHome() {
   const [availability, setAvailability] = useState<{ ok: boolean; msg: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [created, setCreated] = useState<string | null>(null);
+  const [plans, setPlans] = useState<PublicPlan[]>([]);
   const set = (k: keyof Form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  useEffect(() => {
+    api<{ items: PublicPlan[] }>('/plans').then((r) => { setPlans(r.items); setForm((f) => ({ ...f, plan_id: f.plan_id || r.items[0]?.id || '' })); }).catch(() => {});
+  }, []);
 
   useEffect(() => { document.title = `${PLATFORM_NAME}: your shop online`; }, []);
   useEffect(() => { if (!subTouched) setForm((f) => ({ ...f, subdomain: slugify(f.store_name) })); }, [form.store_name, subTouched]);
@@ -30,7 +37,7 @@ export function PlatformHome() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const parsed = signupSchema.safeParse(form);
+    const parsed = signupSchema.safeParse({ ...form, plan_id: form.plan_id || undefined });
     if (!parsed.success) {
       return setErrors(Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])));
     }
@@ -100,8 +107,30 @@ export function PlatformHome() {
                   {BUSINESS_TYPES.map((b) => <option key={b} value={b}>{b[0].toUpperCase() + b.slice(1)}</option>)}
                 </Select>
               )}</Field>
+              {!!plans.length && (
+                <fieldset>
+                  <legend className="mb-1.5 text-sm font-medium">Plan</legend>
+                  <div role="radiogroup" aria-label="Billing period" className="mb-2 inline-flex rounded-md border border-line bg-white p-0.5 text-xs">
+                    {(['monthly', 'annual'] as const).map((v) => (
+                      <button type="button" key={v} role="radio" aria-checked={form.interval === v} onClick={() => setForm((f) => ({ ...f, interval: v }))}
+                        className={`rounded px-2.5 py-1 ${form.interval === v ? 'bg-ink text-paper' : ''}`}>{v === 'monthly' ? 'Monthly' : 'Yearly (save)'}</button>
+                    ))}
+                  </div>
+                  <div className="space-y-2">
+                    {plans.map((p) => (
+                      <label key={p.id} className={`flex cursor-pointer items-start gap-3 rounded-md border p-3 text-sm ${form.plan_id === p.id ? 'border-ink' : 'border-line'}`}>
+                        <input type="radio" name="plan" className="mt-1" checked={form.plan_id === p.id} onChange={() => setForm((f) => ({ ...f, plan_id: p.id }))} />
+                        <span className="flex-1">
+                          <span className="flex justify-between gap-2 font-medium"><span>{p.name}</span><span className="tabular-nums">{npr(form.interval === 'annual' ? p.annual_price : p.monthly_price)}<span className="font-normal text-ink/60"> / {form.interval === 'annual' ? 'year' : 'month'}</span></span></span>
+                          <span className="block text-xs text-ink/60">{p.description} {p.limits.products === null ? 'Unlimited' : `Up to ${p.limits.products}`} products.</span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
               <Button type="submit" className="w-full" disabled={submitting}>{submitting ? 'Creating your store…' : 'Create my store'}</Button>
-              <p className="text-xs text-ink/50">Plans and payment come after the trial. You won't be charged today.</p>
+              <p className="text-xs text-ink/50">14 days free. You won't be charged today; pay with eSewa or Khalti before the trial ends.</p>
             </form>
           )}
         </Card>

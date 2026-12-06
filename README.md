@@ -2,7 +2,7 @@
 
 Store businesses get a website at `storename.<domain>`, an inventory system, and a theme editor. One codebase, one database; every tenant row carries `store_id`.
 
-**Status: Phase 2.** Phase 1: setup, tenancy, repository layer, signup, storefront, theme editor, basic inventory, sample data. Phase 2: CSV import/export, suppliers and purchase orders, website checkout (cash on delivery) and in-store POS, order statuses, customers, reports with background exports.
+**Status: Phase 3.** Phase 3: membership billing (eSewa, Khalti), plans and limits, read-only and suspension rules, staff invites, support requests, and the platform admin app. Phase 1: setup, tenancy, repository layer, signup, storefront, theme editor, basic inventory, sample data. Phase 2: CSV import/export, suppliers and purchase orders, website checkout (cash on delivery) and in-store POS, order statuses, customers, reports with background exports.
 
 ## Layout
 
@@ -11,6 +11,7 @@ Store businesses get a website at `storename.<domain>`, an inventory system, and
 | `apps/api` | Express 5 + Mongoose REST API (`/api/v1`) |
 | `apps/web-store` | Public storefront on `<store>.<domain>`; platform landing + signup on the root domain |
 | `apps/dashboard` | Store owner dashboard, served at `<store>.<domain>/admin` |
+| `apps/platform-admin` | Platform owner's admin, served at `admin.<domain>` (separate login realm) |
 | `packages/shared` | Zod schemas, theme logic, money helpers (used by API and frontends) |
 | `packages/ui` | Shared React components and the seasonal effect canvas |
 
@@ -23,10 +24,12 @@ pnpm install
 cp .env.example apps/api/.env      # then set STORE_JWT_SECRET
 docker compose up -d               # MongoDB (replica set, needed for transactions) + Redis
 pnpm seed                          # two sample stores: demo, second
-pnpm dev                           # API :4000, storefront :5173, dashboard :5174
+pnpm dev                           # API :4000, storefront :5173, dashboard :5174, platform admin :5175
 ```
 
-Open http://demo.localhost:5173 (the storefront) and http://demo.localhost:5173/admin. Log in with `owner@demo.test` / `demo-password-1`. Signup is at http://localhost:5173.
+Open http://demo.localhost:5173 (the storefront) and http://demo.localhost:5173/admin. Log in with `owner@demo.test` / `demo-password-1` (Growth plan; `owner@second.test` is on Starter). Signup is at http://localhost:5173. The platform admin is http://admin.localhost:5175 with `admin@platform.test` / `admin-password-1`.
+
+Create a real platform admin with `ADMIN_PASSWORD='…' pnpm --filter @platform/api admin:create -- you@example.com "Your Name"` (without `ADMIN_PASSWORD` a password is generated and printed).
 
 No Docker? Run `pnpm --filter @platform/api db:memory`, copy the `MONGO_URL` it prints into `apps/api/.env` and leave `REDIS_URL` unset. Data is lost when the process stops.
 
@@ -44,6 +47,13 @@ Tests: `pnpm test` (uses an in-memory MongoDB; covers tenant isolation, stock co
 | `TRUST_PROXY` | `0` | Set to `1` behind a reverse proxy |
 | `PLATFORM_NAME` | `Platform` | |
 | `ORDER_EXPIRY_MINUTES` | `60` | Website orders still `new` after this long are cancelled and restocked |
+| `PLATFORM_JWT_SECRET` | (required) | 32+ characters, different from `STORE_JWT_SECRET` |
+| `ESEWA_PRODUCT_CODE`, `ESEWA_SECRET_KEY` | sandbox outside production | Production: also set `ESEWA_FORM_URL` and `ESEWA_STATUS_URL` to the live endpoints |
+| `KHALTI_SECRET_KEY` | unset | Khalti is offered only when set; production: `KHALTI_BASE_URL=https://khalti.com/api/v2` |
+| `BILLING_REMINDER_DAYS` | `3` | Invoice and reminder this many days before the period ends |
+| `BILLING_READ_ONLY_DAYS` / `BILLING_SUSPEND_DAYS` | `7` / `14` | Days past due before read-only, then suspended |
+| `DATA_RETENTION_DAYS` | `30` | Suspended or cancelled stores' data is deleted after this (invoices and payments are kept) |
+| `RESEND_API_KEY`, `EMAIL_FROM` | unset | Unset: emails are logged, not sent |
 
 Frontends read `VITE_ROOT_DOMAIN` and `VITE_PLATFORM_NAME` (defaults `localhost`, `Platform`).
 
@@ -89,8 +99,30 @@ The tenant comes from the Host header. Store routes need `Authorization: Bearer 
 | GET | `/api/v1/reports/summary`, `/sales`, `/best-sellers`, `/low-stock` | owner, manager | `from`, `to` (dates), `period` = `day`/`week`/`month`, in the store's time zone |
 | POST | `/api/v1/reports/exports` | owner, manager | `{ report, from, to, period }`; queues a CSV export job |
 | GET | `/api/v1/jobs`, `/jobs/:id`, `/jobs/:id/download` | owner, manager | Background job status and CSV download |
+| GET | `/api/v1/plans` | anyone | Active plans for signup |
+| GET | `/api/v1/store/plan` | store users | Plan, features, limits and usage |
+| GET | `/api/v1/billing` | owner | Status, plan, usage, open invoice, invoices, payments, payment methods |
+| POST | `/api/v1/billing/pay` | owner | `{ provider }`; returns where to send the payer (GET link or signed POST form) |
+| POST | `/api/v1/billing/payments/:id/verify` | owner | `{ query }` from the provider's return; confirmed server-to-server |
+| POST | `/api/v1/billing/plan`, `/cancel`, `/resume` | owner | Change plan/interval (refused below current usage); cancel at period end |
+| GET | `/api/v1/billing/invoices/:id` | owner | Printable invoice |
+| GET / POST / PATCH | `/api/v1/staff`, `/staff/:id` | owner | List, invite (returns a one-time link), change role, remove access |
+| POST | `/api/v1/auth/accept-invite` | invited person | `{ token, password }` |
+| GET / POST | `/api/v1/support` | owner, manager | Support requests |
 
-Errors are `{ "error": { "code", "message", "details"? } }` with stable codes (`VALIDATION_ERROR`, `ALREADY_EXISTS`, `INSUFFICIENT_STOCK`, `OUT_OF_STOCK`, `INVALID_TRANSITION`, `INVALID_STATUS`, `OVER_RECEIVE`, `THEME_IS_SELECTED`, `STORE_NOT_FOUND`, ...).
+Platform admin API, only on `admin.<domain>`, with its own tokens (`Authorization: Bearer <admin token>`):
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/api/admin/v1/auth/login`, `/refresh`, `/logout`; GET `/auth/me` | Separate realm: own secret, issuer, sessions and cookie |
+| GET | `/api/admin/v1/stores`, `/stores/:id` | All stores (status, plan, paid until, signup, last active) / detail with invoices and payments |
+| POST | `/api/admin/v1/stores/:id/suspend`, `/reactivate`, `/delete` | Suspend (payment does not lift it), reactivate, schedule deletion (`{ confirm: subdomain }`) |
+| GET / POST / PATCH | `/api/admin/v1/plans`, `/plans/:id` | Plans: prices, limits, features, archive |
+| GET | `/api/admin/v1/revenue` | MRR, collected this month, new and cancelled stores, failed payments, overdue stores |
+| GET / PATCH | `/api/admin/v1/support`, `/support/:id` | Support requests, close/reopen |
+| GET / POST / PATCH / DELETE | `/api/admin/v1/theme-templates`, `/theme-templates/:id` | Starter themes for new stores (`{store}` = store name) |
+
+Errors are `{ "error": { "code", "message", "details"? } }` with stable codes (`VALIDATION_ERROR`, `ALREADY_EXISTS`, `INSUFFICIENT_STOCK`, `OUT_OF_STOCK`, `INVALID_TRANSITION`, `PLAN_LIMIT`, `FEATURE_NOT_IN_PLAN`, `STORE_READ_ONLY`, `STORE_SUSPENDED`, `INVALID_SIGNATURE`, `INVALID_STATUS`, `OVER_RECEIVE`, `THEME_IS_SELECTED`, `STORE_NOT_FOUND`, ...).
 
 ## Design notes
 
@@ -101,3 +133,7 @@ Errors are `{ "error": { "code", "message", "details"? } }` with stable codes (`
 - **Orders:** POS and website orders share one path. Each line's stock drops through the same conditional `$inc` inside one transaction, so two buyers can't both get the last unit and an order is all-or-nothing. Status changes are conditional updates from an allowed status, which is why a cancel or refund restocks exactly once. Order items keep price and cost snapshots, which the reports read.
 - **Purchase orders:** receiving locks the PO row for the transaction and refuses a line that would pass the ordered quantity, so concurrent receipts can't over-count.
 - **Jobs:** CSV imports, report exports and order expiry go through BullMQ when `REDIS_URL` is set (retries, survives restarts); otherwise they run in-process.
+- **Billing:** plans, subscriptions, invoices and payments are platform collections, separate from store data. Gateways sit behind one provider interface (`apps/api/src/payments.ts`): eSewa signs the form and its callback (both verified), Khalti is confirmed by lookup, and every payment is confirmed server-to-server before it counts. Applying a payment is conditional updates inside one transaction, so duplicate callbacks apply it once; an amount mismatch fails it.
+- **Store lifecycle:** a sweep every 15 minutes invoices ahead with a reminder, then moves an unpaid store trialing/active → past due → read-only (7 days) → suspended (14 days), and purges the data 30 days later. Each move is a conditional update, so concurrent sweeps are harmless. Paying reopens the store (unless the platform admin suspended it).
+- **Plan limits:** checked inside the transaction that creates the row, after writing the store row, so concurrent creates at the limit serialize and cannot overshoot.
+- **Platform admin:** a separate realm (secret, issuer, audience, sessions, cookie) served only on the reserved `admin` host, so no store credential can reach it.
