@@ -63,7 +63,8 @@ const storeSchema = new Schema({
   billing: { legal_name: { type: String, default: '' }, pan: { type: String, default: '' }, address: { type: String, default: '' } },
   storage_bytes: { type: Number, default: 0, min: 0 }, // uploaded images, counted against the plan's storage_mb
 }, schemaOpts).index({ status: 1, created_at: -1 }).index({ delete_after: 1 }, { partialFilterExpression: { delete_after: { $type: 'date' } } })
-  .index({ custom_domain: 1 }, { unique: true, partialFilterExpression: { custom_domain: { $type: 'string' } } });
+  // Unique among verified domains only: an unverified claim cannot block the real owner of a domain.
+  .index({ custom_domain: 1 }, { unique: true, name: 'custom_domain_verified_unique', partialFilterExpression: { custom_domain_verified_at: { $type: 'date' } } });
 
 // Optional TOTP two-factor login. The secret is stored encrypted; recovery codes are stored hashed and used once.
 const twoFactorFields = {

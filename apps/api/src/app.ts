@@ -24,6 +24,7 @@ import { storefrontRouter } from './routes/storefront.js';
 import { supportRouter } from './routes/support.js';
 import { themesRouter } from './routes/themes.js';
 import { uploadsRouter } from './routes/uploads.js';
+import { domainRouter, tlsAsk } from './routes/domain.js';
 import { isLocalStorage } from './storage.js';
 
 export function createApp() {
@@ -63,6 +64,8 @@ export function createApp() {
     res.status(ok ? 200 : 503).json({ ok, mongo: mongo.status === 'fulfilled', redis: redis.status === 'fulfilled' });
   });
 
+  app.use('/internal/tls-ask', tlsAsk); // for the reverse proxy only; block /internal/ from outside (see deploy/Caddyfile)
+
   // Platform admin: its own host, path, tokens and cookie. Mounted before the tenant routes.
   app.use('/api/admin/v1', adminRouter);
 
@@ -77,6 +80,7 @@ export function createApp() {
   tenant.use(requireAuth);
   tenant.use(hideCostFromStaff);
   tenant.use(enforceStoreStatus);
+  tenant.use('/store/domain', domainRouter);
   tenant.use('/store', storeRouter);
   tenant.use('/billing', billingRouter);
   tenant.use('/staff', staffRouter);

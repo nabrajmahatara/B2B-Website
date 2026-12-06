@@ -11,6 +11,7 @@ import { ProductEdit, Products } from './inventory';
 import { NewPurchaseOrder, PurchaseOrderDetail, PurchaseOrders, Suppliers } from './purchasing';
 import { Reports } from './reports';
 import { OrderDetail, Orders, Pos, StatusBadge } from './sales';
+import { DomainCard } from './domain';
 import { Activity, ForgotPassword, ResetPassword, Security } from './security';
 import { AcceptInvite, Staff, Support } from './team';
 import { Themes } from './themes';
@@ -326,6 +327,7 @@ function Settings() {
           <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save settings'}</Button>
         </form>
       </Card>
+      <DomainCard />
       <p className="mt-4 text-sm text-ink/60">Website address: {store.subdomain}.{location.host.split('.').slice(1).join('.')}, <Badge>{store.status}</Badge></p>
     </>
   );

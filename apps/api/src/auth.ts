@@ -15,19 +15,25 @@ declare global {
 // ---------- Tenant resolution ----------
 const STORE_TTL = 60;
 export const storeCacheKey = (subdomain: string) => `store:${subdomain}`;
+const domainCacheKey = (domain: string) => `store-domain:${domain}`;
 export const themeCacheKey = (storeId: string) => `theme:${storeId}`;
-export const invalidateStore = (s: Pick<Store, 'id' | 'subdomain'>) => cache.del(storeCacheKey(s.subdomain), themeCacheKey(s.id));
+export const invalidateStore = (s: Pick<Store, 'id' | 'subdomain' | 'custom_domain'>) =>
+  cache.del(storeCacheKey(s.subdomain), themeCacheKey(s.id), ...(s.custom_domain ? [domainCacheKey(s.custom_domain)] : []));
 
 /** The tenant always comes from the Host header, never from the request body or a client-chosen parameter. */
 export const resolveTenant: RequestHandler = async (req, _res, next) => {
   const sub = subdomainFromHost(req.hostname, config.ROOT_DOMAIN);
-  if (!sub) throw new AppError(404, 'STORE_NOT_FOUND', 'No store at this address');
-  const hit = await cache.get(storeCacheKey(sub));
+  // Not <store>.<root domain>: it may be a store's own verified domain (shop.example.com).
+  const host = req.hostname.toLowerCase();
+  const custom = !sub && host !== config.ROOT_DOMAIN && !host.endsWith(`.${config.ROOT_DOMAIN}`) ? host : null;
+  if (!sub && !custom) throw new AppError(404, 'STORE_NOT_FOUND', 'No store at this address');
+  const key = sub ? storeCacheKey(sub) : domainCacheKey(custom!);
+  const hit = await cache.get(key);
   let store: Store | null = hit ? JSON.parse(hit) : null;
   if (!store) {
-    store = await stores.bySubdomain(sub);
+    store = sub ? await stores.bySubdomain(sub) : await stores.byVerifiedDomain(custom!);
     if (!store) throw new AppError(404, 'STORE_NOT_FOUND', 'No store at this address');
-    await cache.set(storeCacheKey(sub), JSON.stringify(store), STORE_TTL);
+    await cache.set(key, JSON.stringify(store), STORE_TTL);
   }
   req.store = store;
   req.repos = repos(store.id);

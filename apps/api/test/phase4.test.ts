@@ -287,3 +287,56 @@ describe('backups', () => {
     await expect(restoreStore((await latestBackupFor(ids.beta))!, ids.alpha)).rejects.toThrow('not a backup of store');
   });
 });
+
+describe('custom domains', () => {
+  const D = 'shop.alpha-example.com';
+  const onDomain = (host: string, url: string) => request(app).get(url).set('Host', host);
+  const ask = (domain: string) => request(app).get(`/internal/tls-ask?domain=${domain}`);
+
+  it('connects a domain only after the DNS TXT record proves control', async () => {
+    const { dns } = await import('../src/routes/domain.js');
+    expect((await call('alpha', 'put', '/api/v1/store/domain', owner).send({ domain: 'not a domain' })).status).toBe(400);
+    expect((await call('alpha', 'put', '/api/v1/store/domain', owner).send({ domain: 'beta.shop.test' })).status).toBe(400);
+
+    const set = await call('alpha', 'put', '/api/v1/store/domain', owner).send({ domain: `https://${D.toUpperCase()}/` });
+    expect(set.status, JSON.stringify(set.body)).toBe(200);
+    expect(set.body).toMatchObject({ domain: D, verified: false });
+    const txt = set.body.dns.find((r: { type: string }) => r.type === 'TXT');
+    expect(txt.name).toBe(`_platform-verify.${D}`);
+
+    expect((await onDomain(D, '/api/v1/storefront')).status).toBe(404); // not routed until verified
+    expect((await ask(D)).status).toBe(404); // and no certificate
+
+    vi.spyOn(dns, 'txt').mockResolvedValue([['something-else']]);
+    const notYet = await call('alpha', 'post', '/api/v1/store/domain/verify', owner);
+    expect([notYet.status, notYet.body.error.code]).toEqual([400, 'DOMAIN_NOT_VERIFIED']);
+    vi.spyOn(dns, 'txt').mockResolvedValue([['v=1'], [txt.value]]);
+    const ok = await call('alpha', 'post', '/api/v1/store/domain/verify', owner);
+    expect(ok.body.verified).toBe(true);
+
+    const front = await onDomain(D, '/api/v1/storefront');
+    expect(front.status).toBe(200);
+    expect(front.body.store.name).toBe((await call('alpha', 'get', '/api/v1/storefront')).body.store.name);
+    expect((await ask(D)).status).toBe(200);
+    expect((await ask('alpha.shop.test')).status).toBe(200);
+    expect((await ask('nobody.shop.test')).status).toBe(404);
+    expect((await ask('evil.example')).status).toBe(404);
+
+    // another store cannot take it
+    const beta = await login('beta', 'o@beta.test');
+    expect((await call('beta', 'put', '/api/v1/store/domain', beta).send({ domain: D })).body.error.code).toBe('DOMAIN_TAKEN');
+  });
+
+  it('is a plan feature, and moving to a plan without it disconnects the domain', async () => {
+    const gamma = await newStore('gamma', 'starter');
+    expect((await call('gamma', 'put', '/api/v1/store/domain', gamma).send({ domain: 'gamma-example.com' })).body.error.code).toBe('FEATURE_NOT_IN_PLAN');
+
+    const { changePlan } = await import('../src/billing.js');
+    const growth = (await plans.all()).find((p) => p.code === 'growth')!;
+    await changePlan(ids.alpha, growth.id, 'monthly');
+    expect((await onDomain(D, '/api/v1/storefront')).status).toBe(404);
+    expect((await call('alpha', 'get', '/api/v1/store/domain', owner)).body.domain).toBeNull();
+    const actions = (await call('alpha', 'get', '/api/v1/store/audit', owner)).body.items.map((e: { action: string }) => e.action);
+    expect(actions).toEqual(expect.arrayContaining(['store.domain_set', 'store.domain_verified']));
+  });
+});

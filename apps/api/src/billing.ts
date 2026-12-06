@@ -230,7 +230,13 @@ export async function changePlan(storeId: string, planId: string, interval: Bill
     await subscriptions.update(storeId, { plan_id: plan.id, interval }, tx);
     await invoices.voidOpen(storeId, tx);
   });
-  const store = (await stores.byId(storeId))!;
+  let store = (await stores.byId(storeId))!;
+  if (store.custom_domain && !plan.features.includes('custom_domain')) {
+    // The new plan has no own-domain feature: the store goes back to its platform address only.
+    await stores.setDomain(storeId, { custom_domain: undefined, custom_domain_token: undefined, custom_domain_verified_at: undefined });
+    await invalidateStore(store);
+    store = (await stores.byId(storeId))!;
+  }
   const { sub } = await planFor(storeId);
   const dueSoon = sub.current_period_end.getTime() - Date.now() < config.BILLING_REMINDER_DAYS * DAY;
   if (dueSoon || ['past_due', 'read_only', 'suspended'].includes(store.status)) await ensureInvoice(storeId);
