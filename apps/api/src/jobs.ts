@@ -67,6 +67,19 @@ export async function every(name: string, everyMs: number) {
   else setInterval(() => tasks[name]({ id: name }).catch((err) => log.error({ err, task: name }, 'task failed')), everyMs).unref();
 }
 
+/** Runs a task once a day at `hourUtc`:00 UTC (one schedule across all API instances when Redis is used). */
+export async function daily(name: string, hourUtc: number) {
+  if (queue) { await queue.upsertJobScheduler(name, { pattern: `0 ${hourUtc} * * *`, tz: 'UTC' }, { name, data: { id: name } }); return; }
+  // shortcut: without Redis, an hourly check in this process; a restart during the hour can run it twice.
+  let last = '';
+  setInterval(() => {
+    const now = new Date();
+    if (now.getUTCHours() !== hourUtc || last === now.toISOString().slice(0, 10)) return;
+    last = now.toISOString().slice(0, 10);
+    tasks[name]({ id: name }).catch((err) => log.error({ err, task: name }, 'task failed'));
+  }, 3600e3).unref();
+}
+
 // shortcut: the worker runs inside the API process; move it to its own process when jobs get heavy.
 export function startJobs() {
   if (!config.REDIS_URL) return;

@@ -8,6 +8,8 @@
     "start": "tsx src/server.ts",
     "seed": "tsx scripts/seed.ts",
     "admin:create": "tsx scripts/create-admin.ts",
+    "backup:run": "tsx scripts/backup.ts",
+    "backup:restore": "tsx scripts/restore-store.ts",
     "db:memory": "tsx scripts/dev-memory-db.ts",
     "test": "vitest run",
     "typecheck": "tsc -p ."

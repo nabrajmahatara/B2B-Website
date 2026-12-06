@@ -252,3 +252,38 @@ describe('image uploads', () => {
     expect([res.status, res.body.error.details.fields.images]).toEqual([400, 'That image belongs to another store']);
   });
 });
+
+describe('backups', () => {
+  it('backs up every store and restores one store without touching the others', async () => {
+    const { runBackup, restoreStore, latestBackupFor } = await import('../src/backup.js');
+    const product = await call('alpha', 'post', '/api/v1/products', owner).send({ name: 'Keep me', variants: [{ sku: 'KM-1', cost_price: 100, selling_price: 200, quantity: 7 }] });
+    const beta = await login('beta', 'o@beta.test');
+    const { files } = await runBackup();
+    expect(files).toEqual(expect.arrayContaining(['platform.jsonl.gz', `store-${ids.alpha}.jsonl.gz`, `store-${ids.beta}.jsonl.gz`]));
+
+    // after the backup: alpha loses a product and renames itself; beta adds a product; alpha's billing changes
+    await call('alpha', 'patch', `/api/v1/products/${product.body.id}`, owner).send({ name: 'Renamed by mistake' });
+    await call('alpha', 'post', `/api/v1/variants/${product.body.variants[0].id}/adjustments`, owner).send({ type: 'set', amount: 0, reason: 'count' });
+    await call('alpha', 'patch', '/api/v1/store', owner).send({ name: 'Wrong name' });
+    await models.Store.updateOne({ _id: ids.alpha }, { storage_bytes: 1234 });
+    await call('beta', 'post', '/api/v1/products', beta).send({ name: 'Beta after backup', variants: [{ sku: 'BA-1', cost_price: 1, selling_price: 2 }] });
+    const auditBefore = await models.AuditLog.countDocuments({ store_id: ids.alpha });
+
+    const counts = await restoreStore((await latestBackupFor(ids.alpha))!, ids.alpha);
+    expect(counts.products).toBeGreaterThan(0);
+
+    const p = await models.Product.findOne({ _id: product.body.id, store_id: ids.alpha }).lean();
+    expect(p!.name).toBe('Keep me');
+    expect((await models.Variant.findOne({ _id: product.body.variants[0].id, store_id: ids.alpha }).lean())!.quantity).toBe(7);
+    const store = await models.Store.findById(ids.alpha).lean();
+    expect([store!.name, store!.storage_bytes]).toEqual(['Store alpha', 1234]); // settings back; billing/storage fields kept
+    expect(await models.Product.countDocuments({ store_id: ids.beta, name: 'Beta after backup' })).toBe(1); // beta untouched
+    expect(await models.AuditLog.countDocuments({ store_id: ids.alpha })).toBe(auditBefore + 1); // trail kept, restore recorded
+    expect((await call('alpha', 'get', '/api/v1/store/audit', owner)).body.items[0].action).toBe('store.restored');
+    // everyone in the restored store is logged out (refresh sessions revoked)
+    expect(await models.Session.countDocuments({ store_id: ids.alpha, revoked_at: null })).toBe(0);
+    expect(await models.Session.countDocuments({ store_id: ids.beta, revoked_at: null })).toBeGreaterThan(0);
+
+    await expect(restoreStore((await latestBackupFor(ids.beta))!, ids.alpha)).rejects.toThrow('not a backup of store');
+  });
+});
