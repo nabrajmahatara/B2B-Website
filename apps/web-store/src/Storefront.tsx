@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, NavLink, Route, Routes, useParams, useSearchParams } from 'react-router';
 import { formatMoney, googleFontsHref, themeToCssVars, type ThemeInput } from '@platform/shared';
 import { ThemeEffect } from '@platform/ui';
@@ -20,6 +20,11 @@ const dict = {
     orderNote: 'To order, contact the store.', phone: 'Phone', email: 'Email', address: 'Address', back: 'Back to products',
     notFound: 'There is no store at this address.', unavailable: 'This store is temporarily unavailable. Please check back soon.',
     productMissing: 'This product is no longer available.', error: 'Something went wrong. Please refresh the page.',
+    cart: 'Cart', addToCart: 'Add to cart', added: 'Added to cart', emptyCart: 'Your cart is empty.', remove: 'Remove', quantity: 'Quantity',
+    total: 'Total', checkout: 'Checkout', yourDetails: 'Your details', name: 'Full name', deliveryAddress: 'Delivery address',
+    notes: 'Notes for the store (optional)', emailOptional: 'Email (optional)', placeOrder: 'Place order', placing: 'Placing order…',
+    cod: 'Payment: cash on delivery.', thanks: 'Thank you! Your order is placed.', orderNumber: 'Order number', weWillCall: 'The store will call you to confirm delivery.',
+    continueShopping: 'Continue shopping', checkFields: 'Please check the highlighted fields.',
   },
   ne: {
     home: 'गृहपृष्ठ', products: 'उत्पादनहरू', about: 'हाम्रो बारेमा', contact: 'सम्पर्क', search: 'उत्पादन खोज्नुहोस्', all: 'सबै',
@@ -28,16 +33,35 @@ const dict = {
     orderNote: 'अर्डर गर्न पसलमा सम्पर्क गर्नुहोस्।', phone: 'फोन', email: 'इमेल', address: 'ठेगाना', back: 'उत्पादनहरूमा फर्कनुहोस्',
     notFound: 'यो ठेगानामा कुनै पसल छैन।', unavailable: 'यो पसल अस्थायी रूपमा उपलब्ध छैन। कृपया पछि फेरि हेर्नुहोस्।',
     productMissing: 'यो उत्पादन अब उपलब्ध छैन।', error: 'केही गडबड भयो। कृपया पृष्ठ रिफ्रेस गर्नुहोस्।',
+    cart: 'कार्ट', addToCart: 'कार्टमा राख्नुहोस्', added: 'कार्टमा राखियो', emptyCart: 'तपाईंको कार्ट खाली छ।', remove: 'हटाउनुहोस्', quantity: 'संख्या',
+    total: 'जम्मा', checkout: 'चेकआउट', yourDetails: 'तपाईंको विवरण', name: 'पूरा नाम', deliveryAddress: 'डेलिभरी ठेगाना',
+    notes: 'पसलका लागि टिप्पणी (ऐच्छिक)', emailOptional: 'इमेल (ऐच्छिक)', placeOrder: 'अर्डर गर्नुहोस्', placing: 'अर्डर हुँदैछ…',
+    cod: 'भुक्तानी: डेलिभरीमा नगद।', thanks: 'धन्यवाद! तपाईंको अर्डर भयो।', orderNumber: 'अर्डर नम्बर', weWillCall: 'डेलिभरी पक्का गर्न पसलले तपाईंलाई फोन गर्नेछ।',
+    continueShopping: 'किनमेल जारी राख्नुहोस्', checkFields: 'कृपया चिन्ह लगाइएका विवरण जाँच्नुहोस्।',
   },
 };
 type Locale = keyof typeof dict;
-const Ctx = createContext<{ t: (typeof dict)['en']; locale: Locale; setLocale: (l: Locale) => void; store: StoreInfo }>(null!);
+type CartLine = { variant_id: string; product_id: string; name: string; option: string; price: number; image?: string; quantity: number };
+type Cart = { lines: CartLine[]; add: (l: CartLine) => void; setQty: (variantId: string, n: number) => void; clear: () => void };
+const Ctx = createContext<{ t: (typeof dict)['en']; locale: Locale; setLocale: (l: Locale) => void; store: StoreInfo; cart: Cart }>(null!);
+
+function useCart(): Cart {
+  const [lines, setLines] = useState<CartLine[]>(() => { try { return JSON.parse(localStorage.getItem('cart') ?? '[]'); } catch { return []; } });
+  useEffect(() => localStorage.setItem('cart', JSON.stringify(lines)), [lines]);
+  return {
+    lines,
+    add: (l) => setLines((ls) => ls.some((x) => x.variant_id === l.variant_id) ? ls.map((x) => (x.variant_id === l.variant_id ? { ...x, quantity: Math.min(20, x.quantity + l.quantity) } : x)) : [...ls, l]),
+    setQty: (id, n) => setLines((ls) => (n <= 0 ? ls.filter((x) => x.variant_id !== id) : ls.map((x) => (x.variant_id === id ? { ...x, quantity: Math.min(20, n) } : x)))),
+    clear: () => setLines([]),
+  };
+}
 const useStore = () => useContext(Ctx);
 
 // ---------- Shell ----------
 export function Storefront() {
   const q = useQuery({ queryKey: ['storefront'], queryFn: () => api<{ store: StoreInfo; theme: ThemeInput }>('/storefront') });
   const [locale, setLocale] = useState<Locale | null>(() => localStorage.getItem('locale') as Locale | null);
+  const cart = useCart();
 
   const theme = q.data?.theme;
   useEffect(() => {
@@ -58,7 +82,7 @@ export function Storefront() {
   const active = locale ?? store.default_locale;
   const choose = (l: Locale) => { localStorage.setItem('locale', l); setLocale(l); };
   return (
-    <Ctx.Provider value={{ t: dict[active], locale: active, setLocale: choose, store }}>
+    <Ctx.Provider value={{ t: dict[active], locale: active, setLocale: choose, store, cart }}>
       <Shell theme={q.data.theme}>
         <Routes>
           <Route index element={<Home theme={q.data.theme} />} />
@@ -66,6 +90,7 @@ export function Storefront() {
           <Route path="products/:id" element={<ProductDetail />} />
           <Route path="about" element={<About />} />
           <Route path="contact" element={<Contact />} />
+          <Route path="cart" element={<CartPage />} />
         </Routes>
       </Shell>
     </Ctx.Provider>
@@ -73,7 +98,7 @@ export function Storefront() {
 }
 
 function Shell({ theme, children }: { theme: ThemeInput; children: ReactNode }) {
-  const { t, locale, setLocale, store } = useStore();
+  const { t, locale, setLocale, store, cart } = useStore();
   useEffect(() => { document.title = store.name; document.documentElement.lang = locale; }, [store.name, locale]);
   const nav = ({ isActive }: { isActive: boolean }) => `px-1 py-1 text-sm ${isActive ? 'font-semibold underline underline-offset-4' : 'opacity-85 hover:opacity-100'}`;
   return (
@@ -88,6 +113,7 @@ function Shell({ theme, children }: { theme: ThemeInput; children: ReactNode }) 
             <NavLink to="/products" className={nav}>{t.products}</NavLink>
             <NavLink to="/about" className={nav}>{t.about}</NavLink>
             <NavLink to="/contact" className={nav}>{t.contact}</NavLink>
+            <NavLink to="/cart" className={nav}>{t.cart}{cart.lines.length > 0 && ` (${cart.lines.reduce((n, l) => n + l.quantity, 0)})`}</NavLink>
             <button onClick={() => setLocale(locale === 'en' ? 'ne' : 'en')} className="rounded-t border border-current px-2 py-0.5 text-xs opacity-85 hover:opacity-100" aria-label="Change language">
               {locale === 'en' ? 'नेपाली' : 'English'}
             </button>
@@ -198,6 +224,9 @@ function ProductDetail() {
   const { t, store } = useStore();
   const q = useQuery({ queryKey: ['product', id], queryFn: () => api<PublicProduct>(`/storefront/products/${id}`) });
   const [variantId, setVariantId] = useState<string>();
+  const [qty, setQty] = useState(1);
+  const [added, setAdded] = useState(false);
+  const { cart } = useStore();
   if (q.isPending) return <p className="text-t-soft">{t.loading}</p>;
   if (q.isError) return <p>{t.productMissing} <Link to="/products" className="underline">{t.back}</Link></p>;
   const p = q.data;
@@ -229,9 +258,20 @@ function ProductDetail() {
           )}
           <p className="mt-4 text-sm font-medium">{v?.in_stock ? t.inStock : t.outOfStock}</p>
           {p.description && <p className="mt-6 whitespace-pre-line leading-relaxed text-t-soft">{p.description}</p>}
-          <p className="mt-8 rounded-t bg-t-card p-4 text-sm ring-1 ring-t-border">
-            {t.orderNote}{store.contact.phone && <> {t.phone}: <a className="underline" href={`tel:${store.contact.phone}`}>{store.contact.phone}</a></>}
-          </p>
+          {v?.in_stock && (
+            <div className="mt-6 flex flex-wrap items-end gap-3">
+              <label className="text-sm">
+                <span className="block font-medium">{t.quantity}</span>
+                <input type="number" min={1} max={20} value={qty} onChange={(e) => setQty(Math.max(1, Math.min(20, Number(e.target.value) || 1)))}
+                  className="mt-1 h-11 w-20 rounded-t border border-t-border bg-t-card px-3 text-t-text" />
+              </label>
+              <button className="h-11 rounded-t bg-t-accent px-6 font-semibold text-t-on-accent hover:opacity-90" onClick={() => {
+                cart.add({ variant_id: v.id, product_id: p.id, name: p.name, option: label(v) === '—' ? '' : label(v), price: v.price, image: p.images[0], quantity: qty });
+                setAdded(true);
+              }}>{t.addToCart}</button>
+              {added && <p role="status" className="text-sm">{t.added} · <Link to="/cart" className="underline">{t.cart}</Link></p>}
+            </div>
+          )}
         </div>
       </div>
     </>
@@ -260,5 +300,90 @@ function Contact() {
         ))}
       </dl>
     </article>
+  );
+}
+
+function CartPage() {
+  const { t, store, cart } = useStore();
+  const [form, setForm] = useState({ name: '', phone: '', email: '', address: '', notes: '' });
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [placed, setPlaced] = useState<{ number: number; total: number } | null>(null);
+  const [key, setKey] = useState(() => crypto.randomUUID()); // a double-click or retry places one order
+  const total = cart.lines.reduce((n, l) => n + l.price * l.quantity, 0);
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true); setError(''); setErrors({});
+    try {
+      const { notes, ...customer } = form;
+      const order = await api<{ number: number; total: number }>('/storefront/orders', {
+        method: 'POST', headers: { 'Idempotency-Key': key },
+        body: JSON.stringify({ items: cart.lines.map((l) => ({ variant_id: l.variant_id, quantity: l.quantity })), customer, notes }),
+      });
+      setPlaced(order); cart.clear(); setKey(crypto.randomUUID());
+    } catch (err) {
+      if (err instanceof ApiError && err.fields) {
+        setErrors(Object.fromEntries(Object.entries(err.fields).map(([k, m]) => [k.replace('customer.', ''), m])));
+        setError(t.checkFields);
+      } else setError(err instanceof ApiError ? err.message : t.error);
+    } finally { setBusy(false); }
+  }
+
+  if (placed) return (
+    <div className="mx-auto max-w-lg rounded-t bg-t-card p-8 text-center ring-1 ring-t-border">
+      <h1 className="font-t-heading text-2xl font-bold">{t.thanks}</h1>
+      <p className="mt-4">{t.orderNumber}: <strong>#{placed.number}</strong> · {t.total}: <strong>{formatMoney(placed.total, store.currency)}</strong></p>
+      <p className="mt-2 text-t-soft">{t.weWillCall} {t.cod}</p>
+      <Link to="/products" className="mt-6 inline-flex rounded-t bg-t-accent px-5 py-2.5 font-semibold text-t-on-accent">{t.continueShopping}</Link>
+    </div>
+  );
+  if (!cart.lines.length) return <div><h1 className="font-t-heading text-3xl font-bold">{t.cart}</h1><p className="mt-4 text-t-soft">{t.emptyCart} <Link to="/products" className="underline">{t.continueShopping}</Link></p></div>;
+
+  const field = (k: keyof typeof form, label: string, type = 'text', autoComplete?: string) => (
+    <label className="block text-sm">
+      <span className="font-medium">{label}</span>
+      {k === 'address' || k === 'notes'
+        ? <textarea rows={2} value={form[k]} onChange={set(k)} aria-invalid={!!errors[k]} autoComplete={autoComplete} className="mt-1 w-full rounded-t border border-t-border bg-t-card px-3 py-2 text-t-text" />
+        : <input type={type} value={form[k]} onChange={set(k)} aria-invalid={!!errors[k]} autoComplete={autoComplete} className="mt-1 h-11 w-full rounded-t border border-t-border bg-t-card px-3 text-t-text" />}
+      {errors[k] && <span className="mt-1 block text-xs text-red-700">{errors[k]}</span>}
+    </label>
+  );
+  return (
+    <>
+      <h1 className="font-t-heading text-3xl font-bold">{t.cart}</h1>
+      <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
+        <ul className="divide-y divide-t-border rounded-t bg-t-card ring-1 ring-t-border">
+          {cart.lines.map((l) => (
+            <li key={l.variant_id} className="flex items-center gap-4 p-4">
+              <div className="size-16 shrink-0 overflow-hidden rounded-t bg-t-border/40">{l.image && <img src={l.image} alt="" className="size-full object-cover" />}</div>
+              <div className="min-w-0 flex-1">
+                <Link to={`/products/${l.product_id}`} className="font-medium hover:underline">{l.name}</Link>
+                {l.option && <p className="text-sm text-t-soft">{l.option}</p>}
+                <p className="text-sm">{formatMoney(l.price, store.currency)}</p>
+              </div>
+              <label className="text-xs"><span className="sr-only">{t.quantity}</span>
+                <input type="number" min={1} max={20} value={l.quantity} onChange={(e) => cart.setQty(l.variant_id, Number(e.target.value) || 1)} className="h-10 w-16 rounded-t border border-t-border bg-t-bg px-2 text-t-text" />
+              </label>
+              <button className="text-sm underline" onClick={() => cart.setQty(l.variant_id, 0)}>{t.remove}</button>
+            </li>
+          ))}
+          <li className="flex justify-between p-4 font-semibold"><span>{t.total}</span><span>{formatMoney(total, store.currency)}</span></li>
+        </ul>
+        <form onSubmit={submit} className="h-fit space-y-4 rounded-t bg-t-card p-5 ring-1 ring-t-border" noValidate>
+          <h2 className="font-t-heading text-xl font-bold">{t.yourDetails}</h2>
+          {error && <p role="alert" className="rounded-t border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+          {field('name', t.name, 'text', 'name')}
+          {field('phone', t.phone, 'tel', 'tel')}
+          {field('email', t.emailOptional, 'email', 'email')}
+          {field('address', t.deliveryAddress, 'text', 'street-address')}
+          {field('notes', t.notes)}
+          <p className="text-sm text-t-soft">{t.cod}</p>
+          <button type="submit" disabled={busy} className="h-11 w-full rounded-t bg-t-accent font-semibold text-t-on-accent hover:opacity-90 disabled:opacity-60">{busy ? t.placing : `${t.placeOrder} · ${formatMoney(total, store.currency)}`}</button>
+        </form>
+      </div>
+    </>
   );
 }
