@@ -31,3 +31,13 @@ describe('helpers', () => {
   });
   it('computes contrast', () => expect(contrastRatio('#000000', '#ffffff')).toBeCloseTo(21));
 });
+
+describe('starter themes', () => {
+  it('all pass the contrast check and the schema', async () => {
+    const { starterThemes, contrastWarnings, themeInputSchema } = await import('./index');
+    for (const t of starterThemes('Test Store')) {
+      expect(themeInputSchema.safeParse(t).success, t.name).toBe(true);
+      expect(contrastWarnings(t.colors), t.name).toEqual([]);
+    }
+  });
+});

@@ -156,7 +156,7 @@ export function starterThemes(storeName: string): ThemeInput[] {
       text: { ...welcome, banner: 'Cosy autumn favourites.' }, effect: 'leaves', schedule: { start: '09-01', end: '11-30' } }),
     starter('Dashain', palette({ background: '#fff8ef', text: '#2b1405', accent: '#b45309', header_bg: '#7c2d12', header_text: '#fff7ed' }), {
       text: { ...welcome, banner: 'Happy Dashain! Festival offers inside.', headline: 'Dashain offers' }, fonts: { heading: 'Mukta', body: 'Mukta' } }),
-    starter('Tihar', palette({ background: '#fffbeb', text: '#27170a', accent: '#d97706', header_bg: '#451a03', header_text: '#fef3c7' }), {
+    starter('Tihar', palette({ background: '#fffbeb', text: '#27170a', accent: '#c2410c', header_bg: '#451a03', header_text: '#fef3c7' }), {
       text: { ...welcome, banner: 'Happy Tihar! Light up your home.', headline: 'Festival of lights' }, effect: 'confetti', fonts: { heading: 'Mukta', body: 'Mukta' } }),
   ];
 }
