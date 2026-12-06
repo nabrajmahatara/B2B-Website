@@ -11,6 +11,7 @@ import { ProductEdit, Products } from './inventory';
 import { NewPurchaseOrder, PurchaseOrderDetail, PurchaseOrders, Suppliers } from './purchasing';
 import { Reports } from './reports';
 import { OrderDetail, Orders, Pos, StatusBadge } from './sales';
+import { Activity, ForgotPassword, ResetPassword, Security } from './security';
 import { AcceptInvite, Staff, Support } from './team';
 import { Themes } from './themes';
 import './index.css';
@@ -45,6 +46,8 @@ function Login() {
   const [params] = useSearchParams();
   const [email, setEmail] = useState(params.get('email') ?? '');
   const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [needCode, setNeedCode] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
@@ -52,10 +55,11 @@ function Login() {
     e.preventDefault();
     setBusy(true); setError('');
     try {
-      const s = await send<Session>('POST', '/auth/login', { email, password });
+      const s = await send<Session>('POST', '/auth/login', { email, password, code: needCode ? code : undefined });
       setToken(s.access_token);
       navigate('/', { replace: true });
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'TWO_FACTOR_REQUIRED') { setNeedCode(true); return; }
       setError(err instanceof ApiError ? (err.code === 'STORE_NOT_FOUND' ? 'There is no store at this address.' : err.message) : 'Could not reach the server');
     } finally { setBusy(false); }
   }
@@ -68,8 +72,14 @@ function Login() {
           {error && <Alert>{error}</Alert>}
           <Field label="Email">{(id) => <Input id={id} type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
           <Field label="Password">{(id) => <Input id={id} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
+          {needCode && (
+            <Field label="Code from your authenticator app" hint="Lost your phone? Type one of your recovery codes.">
+              {(id, d) => <Input id={id} aria-describedby={d} autoFocus inputMode="numeric" autoComplete="one-time-code" required value={code} onChange={(e) => setCode(e.target.value)} />}
+            </Field>
+          )}
           <Button type="submit" className="w-full" disabled={busy}>{busy ? 'Logging in…' : 'Log in'}</Button>
         </form>
+        <Link to="/forgot-password" className="mt-4 inline-block text-sm text-accent hover:underline">Forgot your password?</Link>
       </div>
       <a href="/" className="mt-5 text-sm text-accent hover:underline">Back to the website</a>
     </div>
@@ -131,7 +141,8 @@ function Layout() {
     [['/products', 'Inventory'],
       ...(can(user, 'owner', 'manager') && has('purchasing') ? [['/purchase-orders', 'Purchasing'] as NavItem] : []),
       ...(can(user, 'owner', 'manager') && has('reports') ? [['/reports', 'Reports'] as NavItem] : [])],
-    [...(can(user, 'owner') ? [['/themes', 'Theme editor'], ['/staff', 'Staff'], ['/billing', 'Billing'], ['/settings', 'Store settings']] as NavItem[] : []),
+    [...(can(user, 'owner') ? [['/themes', 'Theme editor'], ['/staff', 'Staff'], ['/billing', 'Billing'], ['/settings', 'Store settings'], ['/activity', 'Activity']] as NavItem[] : []),
+      ['/security', 'Login security'],
       ...(can(user, 'owner', 'manager') ? [['/support', 'Help'] as NavItem] : [])],
   ] as NavItem[][]).filter((g) => g.length);
   const all = groups.flat();
@@ -347,6 +358,8 @@ createRoot(document.getElementById('root')!).render(
         <Routes>
           <Route path="login" element={<Login />} />
           <Route path="accept-invite" element={<AcceptInvite />} />
+          <Route path="forgot-password" element={<ForgotPassword />} />
+          <Route path="reset-password" element={<ResetPassword />} />
           <Route element={<RequireSession><Layout /></RequireSession>}>
             <Route index element={<Home />} />
             <Route path="products" element={<Products />} />
@@ -369,6 +382,8 @@ createRoot(document.getElementById('root')!).render(
             <Route path="billing/invoices/:id" element={<OwnerOnly><InvoicePage /></OwnerOnly>} />
             <Route path="staff" element={<OwnerOnly><Staff /></OwnerOnly>} />
             <Route path="support" element={<ManagersOnly><Support /></ManagersOnly>} />
+            <Route path="security" element={<Security />} />
+            <Route path="activity" element={<OwnerOnly><Activity /></OwnerOnly>} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

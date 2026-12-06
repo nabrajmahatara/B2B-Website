@@ -5,13 +5,14 @@ import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useNavig
 import { COLOR_KEYS, EFFECTS, FEATURES, FONTS, formatMoney, parseMoney, type ThemeInput } from '@platform/shared';
 import { Alert, Badge, Button, Card, Field, Input, Select, Textarea } from '@platform/ui';
 import { api, ApiError, errMsg, refresh, send, setOnExpired, setToken, type Admin, type Session } from './api';
+import { Account, AuditLog, AuditTable } from './account';
 import './index.css';
 
 const npr = (paisa: number) => formatMoney(paisa, 'NPR');
 const date = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 const TONE: Record<string, 'neutral' | 'green' | 'amber' | 'red'> = { trialing: 'amber', active: 'green', past_due: 'red', read_only: 'red', suspended: 'red', cancelled: 'neutral' };
 const StatusBadge = ({ status }: { status: string }) => <Badge tone={TONE[status] ?? 'neutral'}>{status.replace('_', ' ')}</Badge>;
-function Title({ title, children }: { title: string; children?: ReactNode }) {
+export function Title({ title, children }: { title: string; children?: ReactNode }) {
   useEffect(() => { document.title = `${title} | Platform admin`; }, [title]);
   return <div className="mb-5 flex flex-wrap items-end justify-between gap-3"><h1 className="text-[22px] font-semibold leading-tight">{title}</h1><div className="flex flex-wrap gap-2">{children}</div></div>;
 }
@@ -37,8 +38,10 @@ function RequireSession({ children }: { children: ReactNode }) {
 function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
   const navigate = useNavigate();
-  const login = useMutation({ mutationFn: () => send<Session>('POST', '/auth/login', { email, password }), onSuccess: (s) => { setToken(s.access_token); navigate('/', { replace: true }); } });
+  const login = useMutation({ mutationFn: () => send<Session>('POST', '/auth/login', { email, password, code: code || undefined }), onSuccess: (s) => { setToken(s.access_token); navigate('/', { replace: true }); } });
+  const needCode = login.error instanceof ApiError && login.error.code.startsWith('TWO_FACTOR') || code !== '';
   const submit = (e: FormEvent) => { e.preventDefault(); login.mutate(); };
   return (
     <div className="grid min-h-screen bg-rail font-sans text-ink md:grid-cols-[1fr_440px]">
@@ -49,9 +52,10 @@ function Login() {
         <p className="text-sm font-medium text-mark">Platform admin</p>
         <h1 className="mt-1 text-2xl font-semibold">Log in</h1>
         <form onSubmit={submit} className="mt-6 space-y-4">
-          {login.isError && <Alert>{errMsg(login.error)}</Alert>}
+          {login.isError && !(login.error instanceof ApiError && login.error.code === 'TWO_FACTOR_REQUIRED') && <Alert>{errMsg(login.error)}</Alert>}
           <Field label="Email">{(id) => <Input id={id} type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
           <Field label="Password">{(id) => <Input id={id} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
+          {needCode && <Field label="Two-factor code" hint="From your authenticator app, or a recovery code">{(id, d) => <Input id={id} aria-describedby={d} autoFocus autoComplete="one-time-code" required value={code} onChange={(e) => setCode(e.target.value)} />}</Field>}
           <Button type="submit" className="w-full" disabled={login.isPending}>{login.isPending ? 'Logging in…' : 'Log in'}</Button>
         </form>
       </div>
@@ -63,7 +67,7 @@ function Layout() {
   const { admin, logout } = useAuth();
   const link = ({ isActive }: { isActive: boolean }) =>
     `block whitespace-nowrap border-l-[3px] px-4 py-2 text-sm md:py-1.5 ${isActive ? 'border-mark bg-white/8 font-medium text-white' : 'border-transparent text-white/65 hover:text-white'}`;
-  const nav = [['/', 'Overview'], ['/stores', 'Stores'], ['/plans', 'Plans'], ['/support', 'Support'], ['/templates', 'Starter themes']];
+  const nav = [['/', 'Overview'], ['/stores', 'Stores'], ['/plans', 'Plans'], ['/support', 'Support'], ['/templates', 'Starter themes'], ['/activity', 'Admin activity'], ['/account', 'My account']];
   return (
     <div className="min-h-screen bg-paper font-sans text-ink md:grid md:grid-cols-[208px_1fr]">
       <aside className="bg-rail text-white md:sticky md:top-0 md:flex md:h-screen md:flex-col">
@@ -212,7 +216,7 @@ function Stores() {
 
 type Detail = {
   store: { id: string; name: string; subdomain: string; business_type: string; status: string; status_reason: string; suspended_by_admin: boolean; created_at: string; last_active_at: string | null; trial_ends_at: string; delete_after: string | null; contact: { email: string; phone: string; address: string } };
-  owner: { name: string; email: string } | null;
+  owner: { name: string; email: string; two_factor: boolean } | null;
   subscription: { plan: { id: string; name: string }; interval: string; current_period_end: string; past_due_since: string | null; cancel_at_period_end: boolean };
   usage: Record<string, number>; limits: Record<string, number | null>;
   invoices: { id: string; number: number; amount: number; status: string; period_start: string; paid_at?: string }[];
@@ -224,7 +228,7 @@ function StoreDetail() {
   const q = useQuery({ queryKey: ['store', id], queryFn: () => api<Detail>(`/stores/${id}`) });
   const act = useMutation({
     mutationFn: (v: { action: string; body?: unknown }) => send<Detail>('POST', `/stores/${id}/${v.action}`, v.body ?? {}),
-    onSuccess: (d) => { qc.setQueryData(['store', id], d); qc.invalidateQueries({ queryKey: ['stores'] }); qc.invalidateQueries({ queryKey: ['revenue'] }); },
+    onSuccess: (d) => { qc.setQueryData(['store', id], d); qc.invalidateQueries({ queryKey: ['stores'] }); qc.invalidateQueries({ queryKey: ['audit'] }); qc.invalidateQueries({ queryKey: ['revenue'] }); },
   });
   if (q.isPending) return <p className="text-sm text-ink/60">Loading…</p>;
   if (q.isError) return <Alert>{errMsg(q.error)}</Alert>;
@@ -255,6 +259,13 @@ function StoreDetail() {
         <Card className="p-4 text-sm">
           <p className="text-ink/60">Owner</p>
           <p className="font-medium">{owner?.name ?? '—'}</p><p>{owner?.email}</p><p>{s.contact.phone}</p>
+          {owner && <p className="mt-2 text-ink/70">Two-factor login {owner.two_factor ? 'on' : 'off'}</p>}
+          {owner?.two_factor && (
+            <button className="mt-1 text-sm underline" disabled={act.isPending}
+              onClick={() => confirm(`Turn off two-factor login for ${owner.name}? Only do this after confirming who they are; they will be logged out everywhere.`) && act.mutate({ action: 'reset-owner-2fa' })}>
+              Reset two-factor login
+            </button>
+          )}
         </Card>
         <Card className="p-4 text-sm">
           <p className="text-ink/60">Subscription</p>
@@ -280,6 +291,10 @@ function StoreDetail() {
           {!q.data.payments.length && <p className="p-4 text-sm text-ink/60">None.</p>}
         </Card>
       </div>
+      <Card className="mt-5">
+        <h2 className="border-b border-line p-3 font-semibold">Activity</h2>
+        <AuditTable storeId={s.id} />
+      </Card>
     </>
   );
 }
@@ -472,6 +487,8 @@ createRoot(document.getElementById('root')!).render(
             <Route path="plans" element={<Plans />} />
             <Route path="support" element={<Support />} />
             <Route path="templates" element={<Templates />} />
+            <Route path="activity" element={<AuditLog />} />
+            <Route path="account" element={<Account />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

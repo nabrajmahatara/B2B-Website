@@ -1,7 +1,7 @@
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public fields?: Record<string, string>) { super(message); }
 }
-export type Admin = { id: string; name: string; email: string };
+export type Admin = { id: string; name: string; email: string; two_factor?: boolean };
 export type Session = { access_token: string; admin: Admin };
 
 // Separate realm from the store dashboards: its own endpoints, token and refresh cookie.

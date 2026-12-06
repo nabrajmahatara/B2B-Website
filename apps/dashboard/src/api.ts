@@ -2,7 +2,7 @@ export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public fields?: Record<string, string>, public details?: Record<string, unknown>) { super(message); }
 }
 
-export type User = { id: string; name: string; email: string; role: 'owner' | 'manager' | 'staff' };
+export type User = { id: string; name: string; email: string; role: 'owner' | 'manager' | 'staff'; two_factor?: boolean };
 export type Store = {
   id: string; name: string; subdomain: string; status: string; trial_ends_at: string; currency: string; timezone: string;
   default_locale: 'en' | 'ne'; about: string; contact: { email: string; phone: string; address: string };
