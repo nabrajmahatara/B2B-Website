@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
-try { process.loadEnvFile(); } catch { /* no .env file: rely on the real environment */ }
+// Tests get their environment from vitest.config.ts only, never from a developer's .env (e.g. a real Redis).
+if (process.env.NODE_ENV !== 'test') {
+  try { process.loadEnvFile(); } catch { /* no .env file: rely on the real environment */ }
+}
 
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
