@@ -38,3 +38,4 @@ await connect(config.MONGO_URL);
 await seedStore('demo', 'Himalayan Threads', 'owner@demo.test');
 await seedStore('second', 'Second Store', 'owner@second.test');
 await disconnect();
+process.exit(0); // the signup module opens a Redis connection that would keep the process alive
