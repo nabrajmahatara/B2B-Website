@@ -2,7 +2,7 @@
 
 Store businesses get a website at `storename.<domain>`, an inventory system, and a theme editor. One codebase, one database; every tenant row carries `store_id`.
 
-**Status: Phase 1** (setup, tenancy, repository layer, signup, storefront, theme editor, basic inventory, sample data).
+**Status: Phase 2.** Phase 1: setup, tenancy, repository layer, signup, storefront, theme editor, basic inventory, sample data. Phase 2: CSV import/export, suppliers and purchase orders, website checkout (cash on delivery) and in-store POS, order statuses, customers, reports with background exports.
 
 ## Layout
 
@@ -30,19 +30,20 @@ Open http://demo.localhost:5173 (the storefront) and http://demo.localhost:5173/
 
 No Docker? Run `pnpm --filter @platform/api db:memory`, copy the `MONGO_URL` it prints into `apps/api/.env` and leave `REDIS_URL` unset. Data is lost when the process stops.
 
-Tests: `pnpm test` (uses an in-memory MongoDB; covers tenant isolation, stock concurrency, idempotency, roles, refresh-token reuse, theme rules).
+Tests: `pnpm test` (uses an in-memory MongoDB; covers tenant isolation, stock concurrency, concurrent last-unit sales and purchase-order receipts, idempotency, order expiry, roles, refresh-token reuse, theme rules, reports).
 
 ## Environment (`apps/api/.env`)
 
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `MONGO_URL` | (required) | Must point at a replica set |
-| `REDIS_URL` | unset | Unset = in-process cache. Required with more than one API instance |
+| `REDIS_URL` | unset | Unset = in-process cache and jobs run in-process (order-expiry timers lost on restart). Required in production and with more than one API instance |
 | `ROOT_DOMAIN` | `localhost` | Stores live at `<sub>.ROOT_DOMAIN` |
 | `STORE_JWT_SECRET` | (required) | 32+ random characters |
 | `PORT` | `4000` | |
 | `TRUST_PROXY` | `0` | Set to `1` behind a reverse proxy |
 | `PLATFORM_NAME` | `Platform` | |
+| `ORDER_EXPIRY_MINUTES` | `60` | Website orders still `new` after this long are cancelled and restocked |
 
 Frontends read `VITE_ROOT_DOMAIN` and `VITE_PLATFORM_NAME` (defaults `localhost`, `Platform`).
 
@@ -71,8 +72,25 @@ The tenant comes from the Host header. Store routes need `Authorization: Bearer 
 | PATCH / DELETE | `/api/v1/themes/:id` | owner | Edit / delete (not the selected theme) |
 | POST | `/api/v1/themes/:id/duplicate`, `/themes/:id/activate` | owner | Copy / make live (or fallback) |
 | PUT | `/api/v1/themes/mode` | owner | `manual` or `automatic` |
+| POST | `/api/v1/storefront/orders` | visitors (10/hour/IP) | Cash-on-delivery checkout; prices from the database; `Idempotency-Key` |
+| GET | `/api/v1/products/export` | store users | Products and variants as CSV |
+| POST | `/api/v1/products/import` | owner, manager | CSV body (`text/csv`, 2 MB); runs as a background job, upserts by SKU |
+| GET | `/api/v1/variants/lookup?code=`, `/variants/search?q=` | store users | POS barcode/SKU scan and SKU search |
+| GET / POST / PATCH | `/api/v1/suppliers`, `/suppliers/:id` | owner, manager | Suppliers |
+| GET / POST | `/api/v1/purchase-orders`, `/purchase-orders/:id` | owner, manager | List (`status`, `supplier_id`) / create draft / detail |
+| POST | `/api/v1/purchase-orders/:id/order`, `/cancel` | owner, manager | Draft → ordered; draft or ordered → cancelled |
+| POST | `/api/v1/purchase-orders/:id/receive` | owner, manager | `{ lines: [{ item_id, quantity }] }`; adds stock, sets cost price, refuses over-receiving; `Idempotency-Key` |
+| GET | `/api/v1/orders` | store users | List (`status`, `channel`, `customer_id`, `search` = order number) |
+| POST | `/api/v1/orders` | store users | In-store POS sale (starts as `delivered`); `Idempotency-Key` |
+| GET | `/api/v1/orders/:id` | store users | Order with items and customer |
+| POST | `/api/v1/orders/:id/status` | owner, manager | Forward-only status change; `cancelled`/`refunded` restock once |
+| GET / POST | `/api/v1/customers`, `/customers/:id` | store users | List (`search`) / create / detail with totals and orders |
+| PATCH | `/api/v1/customers/:id` | owner, manager | Edit customer |
+| GET | `/api/v1/reports/summary`, `/sales`, `/best-sellers`, `/low-stock` | owner, manager | `from`, `to` (dates), `period` = `day`/`week`/`month`, in the store's time zone |
+| POST | `/api/v1/reports/exports` | owner, manager | `{ report, from, to, period }`; queues a CSV export job |
+| GET | `/api/v1/jobs`, `/jobs/:id`, `/jobs/:id/download` | owner, manager | Background job status and CSV download |
 
-Errors are `{ "error": { "code", "message", "details"? } }` with stable codes (`VALIDATION_ERROR`, `ALREADY_EXISTS`, `INSUFFICIENT_STOCK`, `THEME_IS_SELECTED`, `STORE_NOT_FOUND`, ...).
+Errors are `{ "error": { "code", "message", "details"? } }` with stable codes (`VALIDATION_ERROR`, `ALREADY_EXISTS`, `INSUFFICIENT_STOCK`, `OUT_OF_STOCK`, `INVALID_TRANSITION`, `INVALID_STATUS`, `OVER_RECEIVE`, `THEME_IS_SELECTED`, `STORE_NOT_FOUND`, ...).
 
 ## Design notes
 
@@ -80,3 +98,6 @@ Errors are `{ "error": { "code", "message", "details"? } }` with stable codes (`
 - **MySQL later:** all Mongo code is in `apps/api/src/db.ts`. Routes see repositories and plain objects with string UUIDv7 ids and snake_case fields. Money is stored as integer paisa.
 - **Stock:** quantity only changes through adjustments. The conditional `$inc` and the movement insert share a transaction, so stock can't go negative or drift.
 - **Themes:** values are validated (hex colours, allow-listed fonts, enum effects), so a theme cannot inject code. Automatic mode picks the shortest scheduled window covering today, otherwise the selected theme.
+- **Orders:** POS and website orders share one path. Each line's stock drops through the same conditional `$inc` inside one transaction, so two buyers can't both get the last unit and an order is all-or-nothing. Status changes are conditional updates from an allowed status, which is why a cancel or refund restocks exactly once. Order items keep price and cost snapshots, which the reports read.
+- **Purchase orders:** receiving locks the PO row for the transaction and refuses a line that would pass the ordered quantity, so concurrent receipts can't over-count.
+- **Jobs:** CSV imports, report exports and order expiry go through BullMQ when `REDIS_URL` is set (retries, survives restarts); otherwise they run in-process.
