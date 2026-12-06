@@ -9,6 +9,7 @@ import { assertWithinLimit } from '../billing.js';
 import { transaction, type Product, type Repos, type Variant } from '../db.js';
 import { defineJob, enqueue } from '../jobs.js';
 import { AppError, notFound, parse } from '../errors.js';
+import { assertOwnImages, releaseImages } from './uploads.js';
 
 const canEdit = requireRole('owner', 'manager'); // staff can view stock only
 
@@ -49,6 +50,7 @@ productsRouter.get('/', async (req, res) => {
 
 productsRouter.post('/', canEdit, async (req, res) => {
   const { variants, ...input } = parse(createProductSchema, req.body);
+  assertOwnImages(req, input.images);
   const r = req.repos!;
   const product = await transaction(async (tx) => {
     await assertWithinLimit(req.store!.id, 'products', tx); // new products start active
@@ -166,14 +168,16 @@ productsRouter.get('/:id', async (req, res) => {
 
 productsRouter.patch('/:id', canEdit, async (req, res) => {
   const set = parse(productInputSchema.partial().extend({ status: z.enum(['active', 'archived']).optional() }), req.body);
+  assertOwnImages(req, set.images);
   const id = String(req.params.id);
-  const ok = await transaction(async (tx) => {
+  const before = await transaction(async (tx) => {
     const current = await req.repos!.products.findById(id, tx);
-    if (!current) return false;
+    if (!current) return null;
     if (set.status === 'active' && current.status !== 'active') await assertWithinLimit(req.store!.id, 'products', tx); // un-archiving counts again
-    return !!(await req.repos!.products.update(id, set, tx));
+    return (await req.repos!.products.update(id, set, tx)) && current;
   });
-  if (!ok) throw notFound('Product');
+  if (!before) throw notFound('Product');
+  if (set.images) await releaseImages(req, before.images.filter((u) => !set.images!.includes(u)));
   res.json(await loadProduct(req.repos!, String(req.params.id)));
 });
 

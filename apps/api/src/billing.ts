@@ -56,11 +56,11 @@ const LIMIT_LABELS: Record<LimitKey, string> = { products: 'active products', st
 
 export async function usage(storeId: string, tx?: Tx): Promise<Record<Exclude<LimitKey, 'storage_mb'>, number> & { storage_mb: number }> {
   const r = repos(storeId);
-  const [products, staff, themes] = await Promise.all([r.products.countActive(tx), r.users.countStaff(tx), r.themes.countAll(tx)]);
-  return { products, staff, themes, storage_mb: 0 }; // shortcut: storage is 0 until image uploads exist (images are URLs)
+  const [products, staff, themes, store] = await Promise.all([r.products.countActive(tx), r.users.countStaff(tx), r.themes.countAll(tx), stores.byId(storeId)]);
+  return { products, staff, themes, storage_mb: Math.round((store?.storage_bytes ?? 0) / 1024 / 1024 * 10) / 10 };
 }
 
-const limitError = (plan: PlanRow, key: LimitKey, used: number, limit: number) => new AppError(402, 'PLAN_LIMIT',
+export const limitError = (plan: PlanRow, key: LimitKey, used: number, limit: number) => new AppError(402, 'PLAN_LIMIT',
   `Your ${plan.name} plan allows ${limit} ${LIMIT_LABELS[key]}. Upgrade your plan to add more.`, { limit: key, max: limit, used, plan: plan.code });
 
 /**

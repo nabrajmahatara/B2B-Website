@@ -12,6 +12,6 @@ export default defineConfig({
     host: true,
     allowedHosts: ['.localhost'],
     hmr: { clientPort: 5174 }, // HMR connects straight here, not through the storefront proxy
-    proxy: { '/api': { target: 'http://127.0.0.1:4000' } },
+    proxy: { '/api': { target: 'http://127.0.0.1:4000' }, '/uploads': { target: 'http://127.0.0.1:4000' } },
   },
 });

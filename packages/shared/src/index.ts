@@ -181,7 +181,8 @@ export const productInputSchema = z.object({
   name: text(160, 1),
   description: text(5000).default(''),
   category: text(80).default(''),
-  images: z.array(z.url({ protocol: /^https?$/ })).max(8).default([]),
+  // A web address, or a path to an image uploaded to this platform's own disk storage.
+  images: z.array(z.union([z.url({ protocol: /^https?$/ }), z.string().regex(/^\/uploads\/stores\/[\w-]+\/[\w-]+\.webp$/)])).max(8).default([]),
   online: z.boolean().default(true),
 });
 export const createProductSchema = productInputSchema.extend({

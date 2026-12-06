@@ -35,7 +35,7 @@ const admin = (method: 'get' | 'post' | 'patch' | 'delete', url: string, token: 
 
 let owner: string;
 beforeAll(async () => {
-  rs = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' } });
+  rs = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' }, instanceOpts: [{ launchTimeout: 60_000 }] });
   await connect(rs.getUri('p4'));
   const { ensurePlans } = await import('../src/billing.js');
   await ensurePlans();
@@ -198,5 +198,57 @@ describe('audit log', () => {
     expect(staffInvite).toBeTruthy();
     const beta = await login('beta', 'o@beta.test');
     expect((await call('beta', 'get', '/api/v1/store/audit', beta)).body.items.some((e: { action: string }) => e.action === 'variant.price_changed')).toBe(false);
+  });
+});
+
+describe('image uploads', () => {
+  const upload = (sub: string, token: string, body: Buffer, type = 'image/jpeg') =>
+    call(sub, 'post', '/api/v1/uploads', token).set('Content-Type', type).send(body);
+
+  it('resizes to 1200px WebP, strips metadata, counts storage, and serves the file', async () => {
+    const { default: sharp } = await import('sharp');
+    const big = await sharp({ create: { width: 3000, height: 2000, channels: 3, background: '#a4232e' } })
+      .jpeg().withMetadata({ exif: { IFD0: { Artist: 'Secret Name' } } }).toBuffer();
+    const res = await upload('alpha', owner, big);
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(res.body).toMatchObject({ width: 1200, height: 800 });
+    expect(res.body.url.startsWith(`/uploads/stores/${ids.alpha}/`) && res.body.url.endsWith('.webp')).toBe(true);
+    const file = await request(app).get(res.body.url).buffer(true).parse((r, cb) => { const c: Buffer[] = []; r.on('data', (d: Buffer) => c.push(d)); r.on('end', () => cb(null, Buffer.concat(c))); });
+    expect(file.status).toBe(200);
+    const meta = await sharp(file.body as Buffer).metadata();
+    expect([meta.format, meta.exif]).toEqual(['webp', undefined]);
+    expect((await stores.byId(ids.alpha))!.storage_bytes).toBe(res.body.bytes);
+
+    // attach to a product, then remove it: the file is deleted and the storage given back
+    const p = await call('alpha', 'post', '/api/v1/products', owner).send({ name: 'Photo test', images: [res.body.url], variants: [{ sku: 'PH-1', cost_price: 1, selling_price: 2 }] });
+    expect(p.status).toBe(201);
+    await call('alpha', 'patch', `/api/v1/products/${p.body.id}`, owner).send({ images: [] });
+    expect((await request(app).get(res.body.url)).status).toBe(404);
+    expect((await stores.byId(ids.alpha))!.storage_bytes).toBe(0);
+  });
+
+  it('refuses non-images, disguised files, staff, and uploads past the plan storage', async () => {
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>');
+    expect((await upload('alpha', owner, svg, 'image/png')).status).toBe(415);
+    expect((await upload('alpha', owner, svg, 'image/svg+xml')).status).toBe(415);
+    expect((await upload('alpha', owner, Buffer.from('not an image'), 'image/jpeg')).status).toBe(415);
+    const { default: sharp } = await import('sharp');
+    const small = await sharp({ create: { width: 50, height: 50, channels: 3, background: '#000' } }).png().toBuffer();
+    await models.Store.updateOne({ _id: ids.alpha }, { storage_bytes: 20000 * 1024 * 1024 - 10 }); // Pro plan: 20000 MB
+    const full = await upload('alpha', owner, small, 'image/png');
+    expect([full.status, full.body.error.code, full.body.error.details.limit]).toEqual([402, 'PLAN_LIMIT', 'storage_mb']);
+    // a store from before uploads existed has no storage_bytes field at all
+    await models.Store.updateOne({ _id: ids.alpha }, { $unset: { storage_bytes: 1 } });
+    expect((await upload('alpha', owner, small, 'image/png')).status).toBe(201);
+    await models.Store.updateOne({ _id: ids.alpha }, { storage_bytes: 0 });
+  });
+
+  it("will not attach another store's upload", async () => {
+    const { default: sharp } = await import('sharp');
+    const img = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#fff' } }).png().toBuffer();
+    const beta = await login('beta', 'o@beta.test');
+    const theirs = (await upload('beta', beta, img, 'image/png')).body.url;
+    const res = await call('alpha', 'post', '/api/v1/products', owner).send({ name: 'Borrowed', images: [theirs], variants: [{ sku: 'BR-1', cost_price: 1, selling_price: 2 }] });
+    expect([res.status, res.body.error.details.fields.images]).toEqual([400, 'That image belongs to another store']);
   });
 });

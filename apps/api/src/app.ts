@@ -23,6 +23,8 @@ import { storeRouter } from './routes/store.js';
 import { storefrontRouter } from './routes/storefront.js';
 import { supportRouter } from './routes/support.js';
 import { themesRouter } from './routes/themes.js';
+import { uploadsRouter } from './routes/uploads.js';
+import { isLocalStorage } from './storage.js';
 
 export function createApp() {
   const app = express();
@@ -38,6 +40,8 @@ export function createApp() {
     },
     redact: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'],
   }));
+  // Uploaded images on local disk (in production with S3 they are served from the bucket instead). File names are random and never reused.
+  if (isLocalStorage) app.use('/uploads', express.static(config.UPLOAD_DIR, { immutable: true, maxAge: '365d', index: false, fallthrough: false }));
   app.use(express.json({ limit: '100kb' }));
   app.use(cookieParser());
 
@@ -78,6 +82,7 @@ export function createApp() {
   tenant.use('/staff', staffRouter);
   tenant.use('/support', supportRouter);
   tenant.use('/products', productsRouter);
+  tenant.use('/uploads', uploadsRouter);
   tenant.use('/variants', variantsRouter);
   tenant.use('/themes', themesRouter);
   tenant.use('/suppliers', suppliersRouter);

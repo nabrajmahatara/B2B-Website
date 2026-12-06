@@ -36,6 +36,10 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
     res.status(err.status ?? 400).json({ error: { code: 'BAD_REQUEST', message: 'Malformed or oversized request body' } });
     return;
   }
+  if (err?.status >= 400 && err.status < 500) { // http-errors from middleware, e.g. express.static's 404 for a missing file
+    res.status(err.status).json({ error: { code: err.status === 404 ? 'NOT_FOUND' : 'BAD_REQUEST', message: err.status === 404 ? 'Not found' : 'Bad request' } });
+    return;
+  }
   req.log?.error({ err }, 'unhandled error');
   Sentry.captureException(err, { tags: { request_id: String(req.id ?? '') } }); // a no-op unless SENTRY_DSN is set
   res.status(500).json({ error: { code: 'INTERNAL', message: 'Something went wrong. Please try again.' } });

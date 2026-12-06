@@ -126,11 +126,11 @@ function ProductForm({ product, editable }: { product?: Product; editable: boole
   const qc = useQueryClient();
   const [form, setForm] = useState({
     name: product?.name ?? '', category: product?.category ?? '', description: product?.description ?? '',
-    images: product?.images.join('\n') ?? '', online: product?.online ?? true,
+    images: product?.images ?? [], online: product?.online ?? true,
   });
   const [variants, setVariants] = useState<VariantDraft[]>([{ ...emptyVariant }]);
   const [variantErrors, setVariantErrors] = useState<Record<string, string>[]>([]);
-  const payload = () => ({ ...form, images: form.images.split('\n').map((s) => s.trim()).filter(Boolean) });
+  const payload = () => form;
 
   const save = useMutation({
     mutationFn: async () => {
@@ -173,10 +173,7 @@ function ProductForm({ product, editable }: { product?: Product; editable: boole
               <Field label="Category" error={fe.category}>{(i) => <Input id={i} value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} />}</Field>
             </div>
             <Field label="Description">{(i) => <Textarea id={i} rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />}</Field>
-            {/* shortcut: image URLs, not uploads; S3/MinIO upload lands with the storage work in a later phase. */}
-            <Field label="Image URLs" hint="One per line, up to 8" error={Object.entries(fe).find(([k]) => k.startsWith('images'))?.[1]}>
-              {(i) => <Textarea id={i} rows={2} value={form.images} onChange={(e) => setForm({ ...form, images: e.target.value })} />}
-            </Field>
+            <Photos images={form.images} onChange={(images) => setForm({ ...form, images })} error={Object.entries(fe).find(([k]) => k.startsWith('images'))?.[1]} />
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={form.online} onChange={(e) => setForm({ ...form, online: e.target.checked })} className="size-4 accent-accent" />
               Show on the website
@@ -401,6 +398,66 @@ function CsvImport() {
           <p className="mt-2 text-xs text-ink/50">Columns: name, sku, selling_price required; category, description, barcode, size, color, cost_price, quantity, low_stock_level, online, image_url optional.</p>
         </div>
       )}
+    </div>
+  );
+}
+
+// ---------- Photos ----------
+const MAX_PHOTOS = 8;
+const WEB_ADDRESS = /^https?:\/\/\S+$/;
+/** Upload from the phone or computer (resized on the server), or paste a web address. The first photo is the main one. */
+function Photos({ images, onChange, error }: { images: string[]; onChange: (v: string[]) => void; error?: string }) {
+  const [busy, setBusy] = useState(0);
+  const [failed, setFailed] = useState('');
+  const [link, setLink] = useState('');
+  // shortcut: a photo uploaded and then abandoned (form never saved) stays in storage; add a sweep if that ever adds up.
+  async function add(files: FileList | null) {
+    setFailed('');
+    let next = images;
+    for (const file of [...(files ?? [])].slice(0, MAX_PHOTOS - images.length)) {
+      setBusy((n) => n + 1);
+      try {
+        const r = await api<{ url: string }>('/uploads', { method: 'POST', body: file, headers: { 'Content-Type': file.type } });
+        next = [...next, r.url];
+        onChange(next);
+      } catch (e) {
+        setFailed(`${file.name}: ${errMsg(e)}`);
+      } finally { setBusy((n) => n - 1); }
+    }
+  }
+  return (
+    <div>
+      <p className="mb-1.5 text-sm font-medium">Photos</p>
+      {images.length > 0 && (
+        <ul className="mb-3 flex flex-wrap gap-3">
+          {images.map((u, i) => (
+            <li key={u} className="w-24">
+              <img src={u} alt={`Photo ${i + 1}`} className="size-24 rounded border border-line bg-paper object-cover" />
+              <div className="mt-1 flex justify-between text-xs">
+                {i === 0 ? <span className="text-ink/60">Main</span>
+                  : <button type="button" className="text-accent hover:underline" onClick={() => onChange([u, ...images.filter((x) => x !== u)])}>Make main</button>}
+                <button type="button" className="text-ink/60 hover:text-bad" aria-label={`Remove photo ${i + 1}`} onClick={() => onChange(images.filter((x) => x !== u))}>Remove</button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {images.length < MAX_PHOTOS && (
+        <>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex h-10 cursor-pointer items-center rounded border border-line bg-white px-3 text-sm font-medium focus-within:outline-2 focus-within:outline-accent hover:bg-paper sm:h-9">
+              {busy ? 'Uploading…' : 'Add photos'}
+              <input type="file" accept="image/jpeg,image/png,image/webp" multiple className="sr-only" disabled={busy > 0} onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
+            </label>
+            <span className="text-xs text-ink/60">JPEG, PNG or WebP, up to {MAX_PHOTOS} photos</span>
+          </div>
+          <div className="mt-3 flex max-w-lg gap-2">
+            <Input aria-label="Image web address" placeholder="Or paste an image address (https://…)" value={link} onChange={(e) => setLink(e.target.value)} />
+            <Button type="button" variant="secondary" disabled={!WEB_ADDRESS.test(link.trim())} onClick={() => { onChange([...images, link.trim()]); setLink(''); }}>Add</Button>
+          </div>
+        </>
+      )}
+      {(failed || error) && <p className="mt-2 text-sm text-bad">{failed || error}</p>}
     </div>
   );
 }

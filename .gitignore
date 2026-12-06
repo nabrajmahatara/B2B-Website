@@ -3,3 +3,6 @@ dist
 .env
 .turbo
 coverage
+
+# Local uploads and backups (development)
+apps/api/data/

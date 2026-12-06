@@ -581,6 +581,7 @@ class SessionRepo extends TenantRepo<Session> {
 
 class ProductRepo extends TenantRepo<Product> {
   countActive(tx?: Tx) { return this.m.countDocuments(this.s({ status: 'active' })).session(tx ?? null); }
+  async usesImage(url: string) { return !!(await this.m.exists(this.s({ images: url }))); }
   async list(f: { search?: string; category?: string; status?: string; online?: boolean; ids?: string[] }, page: Page) {
     const filter: Record<string, unknown> = {};
     if (f.status) filter.status = f.status;
@@ -676,7 +677,8 @@ export const stores = {
   },
   /** storage_bytes += delta, refused (null) if it would pass maxBytes. One atomic update, so concurrent uploads cannot overshoot. */
   addStorage: async (id: string, delta: number, maxBytes: number | null) => out<Store>(await models.Store.findOneAndUpdate(
-    { _id: id, ...(delta > 0 && maxBytes !== null && { storage_bytes: { $lte: maxBytes - delta } }) },
+    // A store created before uploads existed has no storage_bytes yet: treat it as 0.
+    { _id: id, ...(delta > 0 && maxBytes !== null && { $or: [{ storage_bytes: { $lte: maxBytes - delta } }, { storage_bytes: { $exists: false } }] }) },
     { $inc: { storage_bytes: delta } }, { returnDocument: 'after' },
   ).lean()),
   insert: async (doc: Partial<Store>, tx?: Tx) => {
