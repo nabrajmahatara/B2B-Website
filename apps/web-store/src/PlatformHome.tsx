@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { BUSINESS_TYPES, formatMoney, signupSchema } from '@platform/shared';
-import { Alert, Button, Card, Field, Input, Select } from '@platform/ui';
+import { Alert, Button, Field, Input, Select } from '@platform/ui';
 import { api, ApiError, PLATFORM_NAME, ROOT_DOMAIN } from './api';
 
 type Form = { store_name: string; owner_name: string; email: string; password: string; subdomain: string; business_type: string; plan_id: string; interval: 'monthly' | 'annual' };
@@ -57,37 +57,42 @@ export function PlatformHome() {
 
   return (
     <div className="min-h-screen bg-paper font-sans text-ink">
-      <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
-        <span className="text-lg font-semibold tracking-tight">{PLATFORM_NAME}</span>
+      <header className="border-b border-line">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
+          <span className="font-display text-lg font-bold">{PLATFORM_NAME}</span>
+        </div>
       </header>
-      <main className="mx-auto grid max-w-6xl gap-12 px-6 pb-20 pt-8 lg:grid-cols-[1fr_440px] lg:pt-16">
+      <main className="mx-auto grid max-w-6xl gap-12 px-6 pb-20 pt-10 lg:grid-cols-[1fr_440px] lg:gap-16 lg:pt-20">
         <section className="max-w-xl">
-          <h1 className="text-4xl font-semibold leading-tight tracking-tight sm:text-5xl">Your shop, online and in stock.</h1>
-          <p className="mt-5 text-lg text-ink/70">
+          <h1 className="font-display text-[40px] font-bold leading-[1.1] sm:text-[56px]">Your shop, online and in stock.</h1>
+          <p className="mt-6 text-lg leading-relaxed text-ink/75">
             One monthly membership gives your store its own website, an inventory system that keeps counts honest,
             and a theme editor for Dashain, Tihar and every season in between. No code needed.
           </p>
-          <ul className="mt-8 space-y-3 text-sm text-ink/80">
-            <li><strong className="font-semibold text-ink">Your own address</strong>: yourshop.{ROOT_DOMAIN}</li>
-            <li><strong className="font-semibold text-ink">Stock you can trust</strong>: every change is recorded with who, when and why</li>
-            <li><strong className="font-semibold text-ink">Festival-ready themes</strong>: switch by hand or let them change on their dates</li>
-            <li><strong className="font-semibold text-ink">14 days free</strong>, then monthly or yearly</li>
-          </ul>
+          {/* Ruled like a ledger page: each line one thing the shop gets. */}
+          <dl className="mt-10 divide-y divide-line border-y border-line">
+            {[['Your own address', `yourshop.${ROOT_DOMAIN}`], ['Stock you can trust', 'Every change is recorded with who, when and why.'],
+              ['Festival-ready themes', 'Switch by hand, or let Dashain and Tihar themes go live on their dates.'], ['Pay the way you already do', 'eSewa or Khalti, monthly or yearly. 14 days free to start.']].map(([k, v]) => (
+              <div key={k} className="grid gap-1 py-3.5 sm:grid-cols-[200px_1fr] sm:gap-4">
+                <dt className="font-semibold">{k}</dt><dd className="text-ink/75">{v}</dd>
+              </div>
+            ))}
+          </dl>
         </section>
 
-        <Card className="p-6">
+        <div className="h-fit border-t-[3px] border-mark bg-white p-6 sm:p-7">
           {created ? (
             <div className="space-y-4">
-              <h2 className="text-xl font-semibold">Your store is ready</h2>
+              <h2 className="font-display text-2xl font-bold">Your store is ready</h2>
               <p className="text-sm text-ink/70">Log in to your dashboard with the email and password you just chose.</p>
-              <a className="inline-flex h-9 items-center rounded-md bg-ink px-4 text-sm font-medium text-paper" href={`${storeUrl(created)}/admin/login?email=${encodeURIComponent(form.email)}`}>
+              <a className="inline-flex h-10 items-center rounded bg-ink px-4 text-sm font-medium text-white" href={`${storeUrl(created)}/admin/login?email=${encodeURIComponent(form.email)}`}>
                 Go to my dashboard
               </a>
               <p className="text-sm text-ink/60">Your website: <a className="underline" href={storeUrl(created)}>{created}.{ROOT_DOMAIN}</a></p>
             </div>
           ) : (
             <form onSubmit={submit} noValidate className="space-y-4">
-              <h2 className="text-xl font-semibold">Start your free trial</h2>
+              <h2 className="font-display text-2xl font-bold">Start your free trial</h2>
               {errors._ && <Alert>{errors._}</Alert>}
               <Field label="Store name" error={errors.store_name}>{(id, d) => <Input id={id} aria-describedby={d} aria-invalid={!!errors.store_name} value={form.store_name} onChange={set('store_name')} autoComplete="organization" />}</Field>
               <Field label="Web address" error={errors.subdomain} hint={availability?.msg ?? `Letters, numbers and hyphens`}>
@@ -110,15 +115,15 @@ export function PlatformHome() {
               {!!plans.length && (
                 <fieldset>
                   <legend className="mb-1.5 text-sm font-medium">Plan</legend>
-                  <div role="radiogroup" aria-label="Billing period" className="mb-2 inline-flex rounded-md border border-line bg-white p-0.5 text-xs">
+                  <div role="radiogroup" aria-label="Billing period" className="mb-2 inline-flex rounded border border-line bg-white p-0.5 text-xs">
                     {(['monthly', 'annual'] as const).map((v) => (
                       <button type="button" key={v} role="radio" aria-checked={form.interval === v} onClick={() => setForm((f) => ({ ...f, interval: v }))}
-                        className={`rounded px-2.5 py-1 ${form.interval === v ? 'bg-ink text-paper' : ''}`}>{v === 'monthly' ? 'Monthly' : 'Yearly (save)'}</button>
+                        className={`rounded-sm px-2.5 py-1 ${form.interval === v ? 'bg-ink text-white' : ''}`}>{v === 'monthly' ? 'Monthly' : 'Yearly (save)'}</button>
                     ))}
                   </div>
                   <div className="space-y-2">
                     {plans.map((p) => (
-                      <label key={p.id} className={`flex cursor-pointer items-start gap-3 rounded-md border p-3 text-sm ${form.plan_id === p.id ? 'border-ink' : 'border-line'}`}>
+                      <label key={p.id} className={`flex cursor-pointer items-start gap-3 rounded border p-3 text-sm ${form.plan_id === p.id ? 'border-ink bg-paper' : 'border-line'}`}>
                         <input type="radio" name="plan" className="mt-1" checked={form.plan_id === p.id} onChange={() => setForm((f) => ({ ...f, plan_id: p.id }))} />
                         <span className="flex-1">
                           <span className="flex justify-between gap-2 font-medium"><span>{p.name}</span><span className="tabular-nums">{npr(form.interval === 'annual' ? p.annual_price : p.monthly_price)}<span className="font-normal text-ink/60"> / {form.interval === 'annual' ? 'year' : 'month'}</span></span></span>
@@ -133,7 +138,7 @@ export function PlatformHome() {
               <p className="text-xs text-ink/50">14 days free. You won't be charged today; pay with eSewa or Khalti before the trial ends.</p>
             </form>
           )}
-        </Card>
+        </div>
       </main>
     </div>
   );

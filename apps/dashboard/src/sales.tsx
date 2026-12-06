@@ -48,7 +48,7 @@ export function VariantSearch({ onPick, autoFocus, label = 'Scan barcode or sear
           {results.data.items.map((v) => (
             <li key={v.id}>
               <button type="button" onClick={() => pick(v)} className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-paper">
-                <span className="min-w-0"><span className="font-medium">{v.product_name}</span>{optionLabel(v) && <span className="text-ink/60"> · {optionLabel(v)}</span>}<span className="block text-xs text-ink/50">{v.sku}</span></span>
+                <span className="min-w-0"><span className="font-medium">{v.product_name}</span>{optionLabel(v) && <span className="text-ink/60">, {optionLabel(v)}</span>}<span className="block text-xs text-ink/50">{v.sku}</span></span>
                 <span className="shrink-0 text-right text-xs"><span className="block tabular-nums">{formatMoney(v.selling_price)}</span><span className={v.quantity > 0 ? 'text-ink/60' : 'text-red-700'}>{v.quantity} in stock</span></span>
               </button>
             </li>
@@ -110,7 +110,7 @@ export function Pos() {
               <tbody>
                 {cart.map((l) => (
                   <tr key={l.variant.id} className="border-t border-line">
-                    <td className="py-2 pr-2">{l.variant.product_name}{optionLabel(l.variant) && <span className="text-ink/60"> · {optionLabel(l.variant)}</span>}<span className="block text-xs text-ink/50">{formatMoney(l.variant.selling_price, store.currency)} each</span></td>
+                    <td className="py-2 pr-2">{l.variant.product_name}{optionLabel(l.variant) && <span className="text-ink/60">, {optionLabel(l.variant)}</span>}<span className="block text-xs text-ink/50">{formatMoney(l.variant.selling_price, store.currency)} each</span></td>
                     <td>
                       <div className="flex items-center gap-1">
                         <Button variant="secondary" className="h-8 w-8 px-0" aria-label="One less" onClick={() => setQty(l.variant.id, l.quantity - 1)}>−</Button>
@@ -156,7 +156,7 @@ function CustomerPicker({ value, onChange }: { value: Customer | null; onChange:
   const create = useMutation({ mutationFn: () => send<Customer>('POST', '/customers', draft), onSuccess: (c) => { onChange(c); setAdding(false); setDraft({ name: '', phone: '' }); } });
   if (value) return (
     <div className="flex items-center justify-between rounded-md bg-paper px-3 py-2 text-sm">
-      <span><span className="font-medium">{value.name}</span>{value.phone && <span className="text-ink/60"> · {value.phone}</span>}</span>
+      <span><span className="font-medium">{value.name}</span>{value.phone && <span className="text-ink/60">, {value.phone}</span>}</span>
       <Button variant="ghost" className="h-7 px-2" onClick={() => onChange(null)}>Change</Button>
     </div>
   );
@@ -172,7 +172,7 @@ function CustomerPicker({ value, onChange }: { value: Customer | null; onChange:
       <Field label="Customer (optional)">{(id) => <Input id={id} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or phone" autoComplete="off" />}</Field>
       {!!results.data?.items.length && (
         <ul className="absolute z-10 mt-1 w-full rounded-md border border-line bg-white shadow-lg">
-          {results.data.items.map((c) => <li key={c.id}><button type="button" className="w-full px-3 py-2 text-left text-sm hover:bg-paper" onClick={() => { onChange(c); setQ(''); }}>{c.name}{c.phone && <span className="text-ink/60"> · {c.phone}</span>}</button></li>)}
+          {results.data.items.map((c) => <li key={c.id}><button type="button" className="w-full px-3 py-2 text-left text-sm hover:bg-paper" onClick={() => { onChange(c); setQ(''); }}>{c.name}{c.phone && <span className="text-ink/60">, {c.phone}</span>}</button></li>)}
         </ul>
       )}
       <button type="button" className="mt-1 text-xs underline" onClick={() => setAdding(true)}>+ New customer</button>
@@ -186,7 +186,7 @@ function Receipt({ order, storeName, onNew }: { order: Order; storeName: string;
     <div className="mx-auto max-w-sm">
       <Card className="p-5 print:border-0">
         <p className="text-center font-semibold">{storeName}</p>
-        <p className="text-center text-xs text-ink/60">Order #{order.number} · {new Date(order.created_at).toLocaleString()}</p>
+        <p className="text-center text-xs text-ink/60">Order #{order.number}, {new Date(order.created_at).toLocaleString()}</p>
         <table className="mt-4 w-full text-sm">
           <tbody>
             {order.items?.map((i) => (
@@ -310,7 +310,7 @@ export function OrderDetail() {
         </Card>
         <div className="space-y-4">
           <Card className="space-y-1 p-4 text-sm">
-            <p className="font-medium">{o.channel === 'web' ? 'Website order' : 'In-shop sale'} · {payLabel(o.payment_method)}</p>
+            <p className="font-medium">{o.channel === 'web' ? 'Website order' : 'In-shop sale'}, {payLabel(o.payment_method)}</p>
             {o.contact?.name && <p>{o.contact.name}</p>}
             {o.contact?.phone && <p><a className="underline" href={`tel:${o.contact.phone}`}>{o.contact.phone}</a></p>}
             {o.contact?.email && <p>{o.contact.email}</p>}

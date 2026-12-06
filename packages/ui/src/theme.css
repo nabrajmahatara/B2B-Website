@@ -1,9 +1,19 @@
-/* Platform design tokens shared by the dashboard and platform pages. Import after "tailwindcss". */
+/* Platform design tokens shared by the dashboard and platform pages. Import after "tailwindcss".
+   The "shop ledger" palette: cool paper, ink, ruled lines; crimson is the ledger's margin rule and marks where you are. */
 @source "./";
 @theme {
-  --color-ink: #1d1c21;
-  --color-paper: #f6f5f2;
-  --color-line: #e3e1dc;
-  --color-accent: #0f766e;
-  --font-sans: "Inter", system-ui, sans-serif;
+  --color-ink: #1e2421;
+  --color-paper: #f3f3ef;
+  --color-line: #d9dad3;
+  --color-accent: #2c5a88;
+  --color-mark: #a4232e;
+  --color-good: #2f6b3f;
+  --color-warn: #8a5a00;
+  --color-bad: #a4232e;
+  --font-sans: "Mukta", system-ui, sans-serif;
+  --font-display: "Martel", Georgia, serif;
+}
+@layer base {
+  body { -webkit-font-smoothing: antialiased; }
+  :focus-visible { outline-color: var(--color-accent); }
 }

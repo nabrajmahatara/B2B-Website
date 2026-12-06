@@ -221,29 +221,35 @@ function Preview({ theme, storeName }: { theme: ThemeInput; storeName: string })
     return () => link.remove();
   }, [theme.fonts.heading, theme.fonts.body]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div style={themeToCssVars(theme)} className="relative overflow-hidden rounded-lg border border-line bg-t-bg font-t-body text-t-text shadow-sm">
+    <div style={themeToCssVars(theme)} className="relative overflow-hidden rounded-md border border-line bg-t-bg font-t-body text-t-text">
       <ThemeEffect effect={theme.effect} density={18} />
       {theme.text.banner && <div className="bg-t-accent px-3 py-1.5 text-center text-xs font-medium text-t-on-accent">{theme.text.banner}</div>}
       <div className="flex items-center justify-between border-b border-t-border bg-t-header px-4 py-3 text-t-header-text">
         <span className="font-t-heading font-bold">{storeName}</span>
-        <span className="flex gap-3 text-xs opacity-85"><span>Home</span><span>Products</span><span>About</span></span>
+        <span className="flex items-center gap-3 text-xs opacity-85"><span>Products</span><span>About</span><span className="font-medium">Cart</span></span>
       </div>
-      <div className="p-4">
-        <div className="rounded-t bg-t-card px-4 py-8 text-center ring-1 ring-t-border">
-          <p className="font-t-heading text-2xl font-bold leading-tight">{theme.text.headline || 'Headline'}</p>
-          {theme.text.subtext && <p className="mt-2 text-sm text-t-soft">{theme.text.subtext}</p>}
-          <span className="mt-4 inline-block rounded-t bg-t-accent px-4 py-2 text-sm font-semibold text-t-on-accent">{theme.text.button || 'Button'}</span>
+      {/* Mirrors the storefront: headline beside the store's pictures, then a borderless product grid. */}
+      <div className="grid grid-cols-[1.1fr_1fr] items-center gap-3 border-b border-t-border px-4 py-5">
+        <div>
+          <p className="font-t-heading text-xl font-bold leading-tight">{theme.text.headline || 'Headline'}</p>
+          {theme.text.subtext && <p className="mt-1.5 text-xs text-t-soft">{theme.text.subtext}</p>}
+          <span className="mt-3 inline-block rounded-t bg-t-accent px-3 py-1.5 text-xs font-semibold text-t-on-accent">{theme.text.button || 'Button'}</span>
         </div>
-        <div className="mt-4 grid grid-cols-3 gap-2">
-          {[1, 2, 3].map((n) => (
-            <div key={n} className="overflow-hidden rounded-t bg-t-card ring-1 ring-t-border">
-              <div className="aspect-square bg-t-border/50" />
-              <div className="p-2 text-xs"><p className="font-medium">Product {n}</p><p className="text-t-soft">रु 1,200</p></div>
-            </div>
-          ))}
+        <div className="grid h-36 grid-cols-[1.25fr_1fr] grid-rows-2 gap-1.5">
+          <div className="row-span-2 rounded-t bg-t-card ring-1 ring-t-border ring-inset" />
+          <div className="rounded-t bg-t-card ring-1 ring-t-border ring-inset" />
+          <div className="rounded-t bg-t-card ring-1 ring-t-border ring-inset" />
         </div>
       </div>
-      <div className="bg-t-footer px-4 py-3 text-xs text-t-footer-text">© {storeName}</div>
+      <div className="grid grid-cols-3 gap-2 px-4 py-4">
+        {[1, 2, 3].map((n) => (
+          <div key={n}>
+            <div className="aspect-[4/5] rounded-t bg-t-card ring-1 ring-t-border ring-inset" />
+            <p className="mt-1.5 text-xs font-medium">Product {n}</p><p className="text-xs text-t-soft">रु 1,200</p>
+          </div>
+        ))}
+      </div>
+      <div className="bg-t-footer px-4 py-3 text-xs text-t-footer-text"><span className="font-t-heading font-bold">{storeName}</span></div>
     </div>
   );
 }

@@ -25,6 +25,7 @@ const dict = {
     notes: 'Notes for the store (optional)', emailOptional: 'Email (optional)', placeOrder: 'Place order', placing: 'Placing order…',
     cod: 'Payment: cash on delivery.', thanks: 'Thank you! Your order is placed.', orderNumber: 'Order number', weWillCall: 'The store will call you to confirm delivery.',
     continueShopping: 'Continue shopping', checkFields: 'Please check the highlighted fields.',
+    byCategory: 'Shop by category', viewCart: 'View cart', options: 'Options', less: 'One fewer', more: 'One more', visit: 'Visit or call',
   },
   ne: {
     home: 'गृहपृष्ठ', products: 'उत्पादनहरू', about: 'हाम्रो बारेमा', contact: 'सम्पर्क', search: 'उत्पादन खोज्नुहोस्', all: 'सबै',
@@ -38,6 +39,7 @@ const dict = {
     notes: 'पसलका लागि टिप्पणी (ऐच्छिक)', emailOptional: 'इमेल (ऐच्छिक)', placeOrder: 'अर्डर गर्नुहोस्', placing: 'अर्डर हुँदैछ…',
     cod: 'भुक्तानी: डेलिभरीमा नगद।', thanks: 'धन्यवाद! तपाईंको अर्डर भयो।', orderNumber: 'अर्डर नम्बर', weWillCall: 'डेलिभरी पक्का गर्न पसलले तपाईंलाई फोन गर्नेछ।',
     continueShopping: 'किनमेल जारी राख्नुहोस्', checkFields: 'कृपया चिन्ह लगाइएका विवरण जाँच्नुहोस्।',
+    byCategory: 'श्रेणी अनुसार किनमेल', viewCart: 'कार्ट हेर्नुहोस्', options: 'विकल्पहरू', less: 'एक घटाउनुहोस्', more: 'एक थप्नुहोस्', visit: 'आउनुहोस् वा फोन गर्नुहोस्',
   },
 };
 type Locale = keyof typeof dict;
@@ -97,34 +99,66 @@ export function Storefront() {
   );
 }
 
+const wrap = 'mx-auto w-full max-w-6xl px-5 sm:px-8';
+const button = 'inline-flex h-12 items-center justify-center rounded-t bg-t-accent px-7 font-semibold text-t-on-accent transition-opacity hover:opacity-90 disabled:opacity-60';
+
 function Shell({ theme, children }: { theme: ThemeInput; children: ReactNode }) {
   const { t, locale, setLocale, store, cart } = useStore();
   useEffect(() => { document.title = store.name; document.documentElement.lang = locale; }, [store.name, locale]);
-  const nav = ({ isActive }: { isActive: boolean }) => `px-1 py-1 text-sm ${isActive ? 'font-semibold underline underline-offset-4' : 'opacity-85 hover:opacity-100'}`;
+  const count = cart.lines.reduce((n, l) => n + l.quantity, 0);
+  const nav = ({ isActive }: { isActive: boolean }) => `whitespace-nowrap border-b-2 py-1 text-[15px] ${isActive ? 'border-current' : 'border-transparent opacity-80 hover:opacity-100'}`;
   return (
-    <div style={themeToCssVars(theme)} className="flex min-h-screen flex-col bg-t-bg font-t-body text-t-text">
+    <div style={themeToCssVars(theme)} className="flex min-h-screen flex-col bg-t-bg font-t-body text-t-text antialiased">
       <div className="pointer-events-none fixed inset-0 z-50"><ThemeEffect effect={theme.effect} density={30} /></div>
-      {theme.text.banner && <div className="bg-t-accent px-4 py-2 text-center text-sm font-medium text-t-on-accent">{theme.text.banner}</div>}
-      <header className="border-b border-t-border bg-t-header text-t-header-text">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-4">
-          <Link to="/" className="font-t-heading text-xl font-bold">{store.name}</Link>
-          <nav aria-label="Main" className="flex items-center gap-4">
-            <NavLink to="/" end className={nav}>{t.home}</NavLink>
+      {theme.text.banner && <p className="bg-t-accent px-4 py-2 text-center text-sm font-medium text-t-on-accent">{theme.text.banner}</p>}
+      <header className="sticky top-0 z-40 border-b border-t-border bg-t-header text-t-header-text">
+        <div className={`${wrap} flex items-center gap-6 py-4`}>
+          <Link to="/" className="mr-auto font-t-heading text-xl font-bold leading-tight sm:text-2xl">{store.name}</Link>
+          <nav aria-label="Main" className="hidden items-center gap-6 md:flex">
             <NavLink to="/products" className={nav}>{t.products}</NavLink>
             <NavLink to="/about" className={nav}>{t.about}</NavLink>
             <NavLink to="/contact" className={nav}>{t.contact}</NavLink>
-            <NavLink to="/cart" className={nav}>{t.cart}{cart.lines.length > 0 && ` (${cart.lines.reduce((n, l) => n + l.quantity, 0)})`}</NavLink>
-            <button onClick={() => setLocale(locale === 'en' ? 'ne' : 'en')} className="rounded-t border border-current px-2 py-0.5 text-xs opacity-85 hover:opacity-100" aria-label="Change language">
-              {locale === 'en' ? 'नेपाली' : 'English'}
-            </button>
+          </nav>
+          <button onClick={() => setLocale(locale === 'en' ? 'ne' : 'en')} className="text-sm opacity-80 hover:opacity-100" lang={locale === 'en' ? 'ne' : 'en'}>
+            {locale === 'en' ? 'नेपाली' : 'English'}
+          </button>
+          <NavLink to="/cart" className="inline-flex items-center gap-2 text-[15px] font-medium">
+            {t.cart}
+            <span className={`grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-xs font-semibold tabular-nums ${count ? 'bg-t-accent text-t-on-accent' : 'border border-current opacity-60'}`}>{count}</span>
+          </NavLink>
+        </div>
+        <nav aria-label="Main" className={`${wrap} -mt-1 flex gap-6 overflow-x-auto pb-3 md:hidden`}>
+          <NavLink to="/products" className={nav}>{t.products}</NavLink>
+          <NavLink to="/about" className={nav}>{t.about}</NavLink>
+          <NavLink to="/contact" className={nav}>{t.contact}</NavLink>
+        </nav>
+      </header>
+      <main className="flex-1">{children}</main>
+      <footer className="mt-20 bg-t-footer text-t-footer-text">
+        <div className={`${wrap} grid gap-10 py-12 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr]`}>
+          <div>
+            <p className="font-t-heading text-xl font-bold">{store.name}</p>
+            {store.about && <p className="mt-3 line-clamp-4 max-w-sm text-sm leading-relaxed opacity-80">{store.about}</p>}
+          </div>
+          {(store.contact.phone || store.contact.email || store.contact.address) && (
+            <div className="text-sm leading-relaxed">
+              <p className="mb-2 font-semibold">{t.visit}</p>
+              {store.contact.address && <p className="opacity-80">{store.contact.address}</p>}
+              {store.contact.phone && <p><a className="opacity-80 hover:opacity-100" href={`tel:${store.contact.phone}`}>{store.contact.phone}</a></p>}
+              {store.contact.email && <p><a className="opacity-80 hover:opacity-100" href={`mailto:${store.contact.email}`}>{store.contact.email}</a></p>}
+            </div>
+          )}
+          <nav aria-label="Footer" className="flex flex-col items-start gap-1.5 text-sm">
+            <Link to="/products" className="opacity-80 hover:opacity-100">{t.products}</Link>
+            <Link to="/about" className="opacity-80 hover:opacity-100">{t.about}</Link>
+            <Link to="/contact" className="opacity-80 hover:opacity-100">{t.contact}</Link>
           </nav>
         </div>
-      </header>
-      <main className="mx-auto w-full max-w-6xl flex-1 px-5 py-8">{children}</main>
-      <footer className="bg-t-footer text-t-footer-text">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-6 text-sm">
-          <span>© {new Date().getFullYear()} {store.name}{store.contact.phone && ` · ${store.contact.phone}`}</span>
-          <a href="/admin/login" className="text-xs opacity-70 hover:opacity-100">{t.ownerLogin}</a>
+        <div className={wrap}>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-current/15 py-5 text-xs opacity-70">
+            <span>© {new Date().getFullYear()} {store.name}</span>
+            <a href="/admin/login" className="hover:opacity-100">{t.ownerLogin}</a>
+          </div>
         </div>
       </footer>
     </div>
@@ -135,17 +169,51 @@ function Shell({ theme, children }: { theme: ThemeInput; children: ReactNode }) 
 function Home({ theme }: { theme: ThemeInput }) {
   const { t } = useStore();
   const q = useQuery({ queryKey: ['products', 'home'], queryFn: () => api<ProductPage>('/storefront/products?limit=8') });
+  const cats = useQuery({ queryKey: ['categories'], queryFn: () => api<{ items: string[] }>('/storefront/categories') });
+  // The hero shows the store's own products, not stock photography.
+  const pics = (q.data?.items ?? []).filter((p) => p.images[0]).slice(0, 3);
   return (
     <>
-      <section className="rounded-t bg-t-card px-6 py-14 text-center ring-1 ring-t-border sm:py-20">
-        <h1 className="mx-auto max-w-3xl font-t-heading text-4xl font-bold leading-tight sm:text-5xl">{theme.text.headline}</h1>
-        {theme.text.subtext && <p className="mx-auto mt-4 max-w-xl text-lg text-t-soft">{theme.text.subtext}</p>}
-        <Link to="/products" className="mt-8 inline-flex rounded-t bg-t-accent px-6 py-3 font-semibold text-t-on-accent hover:opacity-90">{theme.text.button}</Link>
+      <section className="border-b border-t-border">
+        <div className={`${wrap} grid items-center gap-10 py-12 md:grid-cols-[1.05fr_1fr] md:py-16`}>
+          <div className="max-w-xl">
+            <h1 className="font-t-heading text-[40px] font-bold leading-[1.08] sm:text-[52px] lg:text-[60px]">{theme.text.headline}</h1>
+            {theme.text.subtext && <p className="mt-5 max-w-md text-lg leading-relaxed text-t-soft">{theme.text.subtext}</p>}
+            <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
+              <Link to="/products" className={button}>{theme.text.button}</Link>
+              <Link to="/about" className="text-[15px] font-medium underline decoration-t-border decoration-2 underline-offset-[6px] hover:decoration-current">{t.about}</Link>
+            </div>
+          </div>
+          {pics.length > 0 && (
+            <div className={`grid gap-3 ${pics.length > 1 ? 'grid-cols-[1.25fr_1fr]' : ''}`}>
+              <Link to={`/products/${pics[0].id}`} className={`overflow-hidden rounded-t bg-t-card ${pics.length > 2 ? 'row-span-2' : ''}`}>
+                <img src={pics[0].images[0]} alt={pics[0].name} className="aspect-[4/5] h-full w-full object-cover" />
+              </Link>
+              {pics.slice(1).map((p) => (
+                <Link key={p.id} to={`/products/${p.id}`} className="overflow-hidden rounded-t bg-t-card">
+                  <img src={p.images[0]} alt={p.name} className={`w-full object-cover ${pics.length > 2 ? 'aspect-square' : 'aspect-[4/5] h-full'}`} />
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
       </section>
-      <section className="mt-12">
-        <div className="mb-5 flex items-baseline justify-between">
-          <h2 className="font-t-heading text-2xl font-bold">{t.newArrivals}</h2>
-          <Link to="/products" className="text-sm underline underline-offset-4">{t.viewAll}</Link>
+
+      {!!cats.data?.items.length && (
+        <section className={`${wrap} pt-12`} aria-labelledby="cats">
+          <h2 id="cats" className="text-sm font-semibold text-t-soft">{t.byCategory}</h2>
+          <ul className="mt-3 flex flex-wrap gap-x-8 gap-y-2">
+            {cats.data.items.map((c) => (
+              <li key={c}><Link to={`/products?category=${encodeURIComponent(c)}`} className="font-t-heading text-2xl font-bold hover:text-t-accent sm:text-3xl">{c}</Link></li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section className={`${wrap} pt-14`} aria-labelledby="new">
+        <div className="mb-6 flex items-baseline justify-between gap-4">
+          <h2 id="new" className="font-t-heading text-2xl font-bold sm:text-3xl">{t.newArrivals}</h2>
+          <Link to="/products" className="text-[15px] font-medium underline decoration-t-border decoration-2 underline-offset-[6px] hover:decoration-current">{t.viewAll}</Link>
         </div>
         <Grid page={q.data} loading={q.isPending} />
       </section>
@@ -168,50 +236,57 @@ function Products() {
   const qs = new URLSearchParams({ page: String(page), ...(search && { search }), ...(category && { category }) });
   const q = useQuery({ queryKey: ['products', qs.toString()], queryFn: () => api<ProductPage>(`/storefront/products?${qs}`) });
   const pages = q.data ? Math.ceil(q.data.total / q.data.limit) : 1;
-  const chip = (active: boolean) => `rounded-full px-3 py-1 text-sm ring-1 ring-t-border ${active ? 'bg-t-accent text-t-on-accent' : 'bg-t-card hover:opacity-80'}`;
+  const tab = (active: boolean) => `whitespace-nowrap border-b-2 pb-2 text-[15px] ${active ? 'border-t-accent font-semibold' : 'border-transparent text-t-soft hover:text-t-text'}`;
   return (
-    <>
-      <h1 className="font-t-heading text-3xl font-bold">{t.products}</h1>
-      <form role="search" className="mt-5" onSubmit={(e) => { e.preventDefault(); update({ search: draft.trim(), page: '' }); }}>
-        <label className="sr-only" htmlFor="search">{t.search}</label>
-        <input id="search" type="search" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={t.search}
-          className="h-11 w-full max-w-md rounded-t border border-t-border bg-t-card px-4 text-t-text placeholder:text-t-soft" />
-      </form>
+    <div className={`${wrap} pt-10`}>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <h1 className="font-t-heading text-3xl font-bold sm:text-4xl">{category || t.products}</h1>
+        <form role="search" className="w-full sm:w-72" onSubmit={(e) => { e.preventDefault(); update({ search: draft.trim(), page: '' }); }}>
+          <label className="sr-only" htmlFor="search">{t.search}</label>
+          <input id="search" type="search" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={t.search}
+            className="h-11 w-full rounded-t border border-t-border bg-t-card px-4 text-t-text placeholder:text-t-soft focus:border-t-accent focus:outline-none" />
+        </form>
+      </div>
       {!!cats.data?.items.length && (
-        <div className="mt-4 flex flex-wrap gap-2">
-          <button className={chip(!category)} onClick={() => update({ category: '', page: '' })}>{t.all}</button>
-          {cats.data.items.map((c) => <button key={c} className={chip(c === category)} onClick={() => update({ category: c, page: '' })}>{c}</button>)}
+        <div className="mt-6 flex gap-6 overflow-x-auto border-b border-t-border">
+          <button className={tab(!category)} onClick={() => update({ category: '', page: '' })}>{t.all}</button>
+          {cats.data.items.map((c) => <button key={c} className={tab(c === category)} onClick={() => update({ category: c, page: '' })}>{c}</button>)}
         </div>
       )}
-      <div className="mt-6"><Grid page={q.data} loading={q.isPending} /></div>
+      <div className="mt-8"><Grid page={q.data} loading={q.isPending} /></div>
       {pages > 1 && (
-        <nav aria-label="Pagination" className="mt-8 flex items-center justify-center gap-4 text-sm">
-          <button disabled={page <= 1} onClick={() => update({ page: String(page - 1) })} className="disabled:opacity-40">{t.prev}</button>
-          <span>{page} / {pages}</span>
-          <button disabled={page >= pages} onClick={() => update({ page: String(page + 1) })} className="disabled:opacity-40">{t.next}</button>
+        <nav aria-label="Pagination" className="mt-10 flex items-center justify-center gap-6 text-[15px]">
+          <button disabled={page <= 1} onClick={() => update({ page: String(page - 1) })} className="font-medium disabled:opacity-35">{t.prev}</button>
+          <span className="tabular-nums text-t-soft">{page} / {pages}</span>
+          <button disabled={page >= pages} onClick={() => update({ page: String(page + 1) })} className="font-medium disabled:opacity-35">{t.next}</button>
         </nav>
       )}
-    </>
+    </div>
   );
+}
+
+/** A product picture, or the product's initial when it has none. */
+function Picture({ src, name, eager, className = '' }: { src?: string; name: string; eager?: boolean; className?: string }) {
+  return src
+    ? <img src={src} alt="" loading={eager ? 'eager' : 'lazy'} className={`h-full w-full object-cover ${className}`} />
+    : <span aria-hidden="true" className="grid h-full w-full place-items-center font-t-heading text-5xl font-bold text-t-soft opacity-50">{name.trim()[0]}</span>;
 }
 
 function Grid({ page, loading }: { page?: ProductPage; loading: boolean }) {
   const { t, store } = useStore();
   if (loading) return <p className="text-t-soft">{t.loading}</p>;
-  if (!page?.items.length) return <p className="text-t-soft">{t.noProducts}</p>;
+  if (!page?.items.length) return <p className="py-10 text-t-soft">{t.noProducts}</p>;
   return (
-    <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-      {page.items.map((p) => (
+    <ul className="grid grid-cols-2 gap-x-4 gap-y-9 sm:gap-x-6 md:grid-cols-3 lg:grid-cols-4">
+      {page.items.map((p, i) => (
         <li key={p.id}>
-          <Link to={`/products/${p.id}`} className="group block overflow-hidden rounded-t bg-t-card ring-1 ring-t-border">
-            <div className="aspect-square bg-t-border/40">
-              {p.images[0] && <img src={p.images[0]} alt="" loading="lazy" className="h-full w-full object-cover transition-transform group-hover:scale-[1.03]" />}
+          <Link to={`/products/${p.id}`} className="group block">
+            <div className="relative aspect-[4/5] overflow-hidden rounded-t bg-t-card ring-1 ring-t-border ring-inset">
+              <Picture src={p.images[0]} name={p.name} eager={i < 4} className="transition-transform duration-500 group-hover:scale-[1.03]" />
+              {!p.in_stock && <span className="absolute left-2 top-2 rounded-t bg-t-bg px-2 py-0.5 text-xs font-medium">{t.outOfStock}</span>}
             </div>
-            <div className="p-3">
-              <p className="line-clamp-2 font-medium">{p.name}</p>
-              <p className="mt-1 text-sm">{p.variants.length > 1 && `${t.from} `}{formatMoney(p.price_from, store.currency)}</p>
-              {!p.in_stock && <p className="mt-1 text-xs text-t-soft">{t.outOfStock}</p>}
-            </div>
+            <p className="mt-3 line-clamp-2 font-medium leading-snug group-hover:underline">{p.name}</p>
+            <p className="mt-0.5 text-[15px] tabular-nums text-t-soft">{p.variants.length > 1 && `${t.from} `}{formatMoney(p.price_from, store.currency)}</p>
           </Link>
         </li>
       ))}
@@ -221,69 +296,85 @@ function Grid({ page, loading }: { page?: ProductPage; loading: boolean }) {
 
 function ProductDetail() {
   const { id } = useParams();
-  const { t, store } = useStore();
+  const { t, store, cart } = useStore();
   const q = useQuery({ queryKey: ['product', id], queryFn: () => api<PublicProduct>(`/storefront/products/${id}`) });
   const [variantId, setVariantId] = useState<string>();
   const [qty, setQty] = useState(1);
+  const [img, setImg] = useState(0);
   const [added, setAdded] = useState(false);
-  const { cart } = useStore();
-  if (q.isPending) return <p className="text-t-soft">{t.loading}</p>;
-  if (q.isError) return <p>{t.productMissing} <Link to="/products" className="underline">{t.back}</Link></p>;
+  if (q.isPending) return <p className={`${wrap} pt-10 text-t-soft`}>{t.loading}</p>;
+  if (q.isError) return <p className={`${wrap} pt-10`}>{t.productMissing} <Link to="/products" className="underline">{t.back}</Link></p>;
   const p = q.data;
   const v = p.variants.find((x) => x.id === variantId) ?? p.variants.find((x) => x.in_stock) ?? p.variants[0];
   const label = (x: PublicVariant) => [x.size, x.color].filter(Boolean).join(' / ') || '—';
+  const step = 'grid size-11 place-items-center text-lg disabled:opacity-35';
   return (
-    <>
-      <Link to="/products" className="text-sm underline underline-offset-4">← {t.back}</Link>
-      <div className="mt-6 grid gap-8 md:grid-cols-2">
-        <div className="aspect-square overflow-hidden rounded-t bg-t-card ring-1 ring-t-border">
-          {p.images[0] && <img src={p.images[0]} alt={p.name} className="h-full w-full object-cover" />}
-        </div>
+    <div className={`${wrap} pt-8`}>
+      <nav aria-label="Breadcrumb" className="text-sm text-t-soft">
+        <Link to="/products" className="hover:text-t-text hover:underline">{t.products}</Link>
+        {p.category && <> <span aria-hidden="true">/</span> <Link to={`/products?category=${encodeURIComponent(p.category)}`} className="hover:text-t-text hover:underline">{p.category}</Link></>}
+      </nav>
+      <div className="mt-6 grid gap-10 md:grid-cols-[1.1fr_1fr] lg:gap-16">
         <div>
-          {p.category && <p className="text-sm text-t-soft">{p.category}</p>}
-          <h1 className="mt-1 font-t-heading text-3xl font-bold">{p.name}</h1>
-          <p className="mt-3 text-2xl">{v && formatMoney(v.price, store.currency)}</p>
+          <div className="aspect-square md:aspect-[4/5] overflow-hidden rounded-t bg-t-card ring-1 ring-t-border ring-inset">
+            <Picture src={p.images[img]} name={p.name} eager />
+          </div>
+          {p.images.length > 1 && (
+            <div className="mt-3 flex gap-3">
+              {p.images.map((src, i) => (
+                <button key={src} onClick={() => setImg(i)} aria-label={`${p.name} ${i + 1}`} aria-pressed={i === img}
+                  className={`size-16 overflow-hidden rounded-t ring-2 ${i === img ? 'ring-t-accent' : 'ring-transparent'}`}><img src={src} alt="" className="size-full object-cover" /></button>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="md:pt-4">
+          <h1 className="font-t-heading text-3xl font-bold leading-tight sm:text-4xl">{p.name}</h1>
+          <p className="mt-3 text-2xl tabular-nums">{v && formatMoney(v.price, store.currency)}</p>
+          <p className="mt-2 flex items-center gap-2 text-sm">
+            <span aria-hidden="true" className={`size-2 rounded-full ${v?.in_stock ? 'bg-t-accent' : 'bg-t-soft'}`} />{v?.in_stock ? t.inStock : t.outOfStock}
+          </p>
           {p.variants.length > 1 && (
-            <fieldset className="mt-6">
-              <legend className="text-sm font-medium">Options</legend>
-              <div className="mt-2 flex flex-wrap gap-2">
+            <fieldset className="mt-8">
+              <legend className="text-sm font-semibold">{t.options}</legend>
+              <div className="mt-3 flex flex-wrap gap-2">
                 {p.variants.map((x) => (
-                  <button key={x.id} onClick={() => setVariantId(x.id)} aria-pressed={x.id === v?.id}
-                    className={`rounded-t px-3 py-1.5 text-sm ring-1 ring-t-border ${x.id === v?.id ? 'bg-t-accent text-t-on-accent' : 'bg-t-card'} ${!x.in_stock ? 'opacity-50 line-through' : ''}`}>
+                  <button key={x.id} onClick={() => { setVariantId(x.id); setAdded(false); }} aria-pressed={x.id === v?.id}
+                    className={`min-w-12 rounded-t border px-4 py-2 text-[15px] ${x.id === v?.id ? 'border-t-text bg-t-text text-t-bg' : 'border-t-border bg-t-card hover:border-t-text'} ${!x.in_stock ? 'text-t-soft line-through' : ''}`}>
                     {label(x)}
                   </button>
                 ))}
               </div>
             </fieldset>
           )}
-          <p className="mt-4 text-sm font-medium">{v?.in_stock ? t.inStock : t.outOfStock}</p>
-          {p.description && <p className="mt-6 whitespace-pre-line leading-relaxed text-t-soft">{p.description}</p>}
           {v?.in_stock && (
-            <div className="mt-6 flex flex-wrap items-end gap-3">
-              <label className="text-sm">
-                <span className="block font-medium">{t.quantity}</span>
-                <input type="number" min={1} max={20} value={qty} onChange={(e) => setQty(Math.max(1, Math.min(20, Number(e.target.value) || 1)))}
-                  className="mt-1 h-11 w-20 rounded-t border border-t-border bg-t-card px-3 text-t-text" />
-              </label>
-              <button className="h-11 rounded-t bg-t-accent px-6 font-semibold text-t-on-accent hover:opacity-90" onClick={() => {
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <div className="inline-flex items-center rounded-t border border-t-border bg-t-card" role="group" aria-label={t.quantity}>
+                <button className={step} onClick={() => setQty(Math.max(1, qty - 1))} disabled={qty <= 1} aria-label={t.less}>−</button>
+                <span className="w-8 text-center tabular-nums" aria-live="polite">{qty}</span>
+                <button className={step} onClick={() => setQty(Math.min(20, qty + 1))} disabled={qty >= 20} aria-label={t.more}>+</button>
+              </div>
+              <button className={`${button} flex-1 sm:flex-none`} onClick={() => {
                 cart.add({ variant_id: v.id, product_id: p.id, name: p.name, option: label(v) === '—' ? '' : label(v), price: v.price, image: p.images[0], quantity: qty });
                 setAdded(true);
               }}>{t.addToCart}</button>
-              {added && <p role="status" className="text-sm">{t.added} · <Link to="/cart" className="underline">{t.cart}</Link></p>}
             </div>
           )}
+          {added && <p role="status" className="mt-3 text-sm">{t.added}. <Link to="/cart" className="font-medium underline">{t.viewCart}</Link></p>}
+          <p className="mt-6 border-l-2 border-t-accent pl-3 text-sm leading-relaxed text-t-soft">{t.cod} {t.weWillCall}</p>
+          {p.description && <p className="mt-8 max-w-prose whitespace-pre-line leading-relaxed">{p.description}</p>}
         </div>
       </div>
-    </>
+    </div>
   );
 }
 
 function About() {
   const { t, store } = useStore();
   return (
-    <article className="max-w-2xl">
-      <h1 className="font-t-heading text-3xl font-bold">{t.about}</h1>
-      <p className="mt-5 whitespace-pre-line leading-relaxed">{store.about || store.name}</p>
+    <article className={`${wrap} max-w-3xl pt-12`}>
+      <h1 className="font-t-heading text-4xl font-bold">{t.about}</h1>
+      <p className="mt-6 whitespace-pre-line text-lg leading-relaxed">{store.about || store.name}</p>
     </article>
   );
 }
@@ -292,11 +383,11 @@ function Contact() {
   const { t, store } = useStore();
   const rows = [[t.phone, store.contact.phone, `tel:${store.contact.phone}`], [t.email, store.contact.email, `mailto:${store.contact.email}`], [t.address, store.contact.address, '']] as const;
   return (
-    <article className="max-w-2xl">
-      <h1 className="font-t-heading text-3xl font-bold">{t.contact}</h1>
-      <dl className="mt-6 space-y-4">
+    <article className={`${wrap} max-w-3xl pt-12`}>
+      <h1 className="font-t-heading text-4xl font-bold">{t.contact}</h1>
+      <dl className="mt-8 divide-y divide-t-border border-y border-t-border">
         {rows.filter(([, v]) => v).map(([k, v, href]) => (
-          <div key={k}><dt className="text-sm text-t-soft">{k}</dt><dd className="mt-0.5 text-lg">{href ? <a className="underline" href={href}>{v}</a> : v}</dd></div>
+          <div key={k} className="grid gap-1 py-4 sm:grid-cols-[160px_1fr]"><dt className="text-t-soft">{k}</dt><dd className="text-lg">{href ? <a className="underline decoration-t-border underline-offset-4 hover:decoration-current" href={href}>{v}</a> : v}</dd></div>
         ))}
       </dl>
     </article>
@@ -333,14 +424,23 @@ function CartPage() {
   }
 
   if (placed) return (
-    <div className="mx-auto max-w-lg rounded-t bg-t-card p-8 text-center ring-1 ring-t-border">
-      <h1 className="font-t-heading text-2xl font-bold">{t.thanks}</h1>
-      <p className="mt-4">{t.orderNumber}: <strong>#{placed.number}</strong> · {t.total}: <strong>{formatMoney(placed.total, store.currency)}</strong></p>
-      <p className="mt-2 text-t-soft">{t.weWillCall} {t.cod}</p>
-      <Link to="/products" className="mt-6 inline-flex rounded-t bg-t-accent px-5 py-2.5 font-semibold text-t-on-accent">{t.continueShopping}</Link>
+    <div className={`${wrap} max-w-xl pt-16 text-center`}>
+      <h1 className="font-t-heading text-3xl font-bold">{t.thanks}</h1>
+      <dl className="mx-auto mt-6 grid max-w-xs grid-cols-2 border-y border-t-border py-4 text-left">
+        <dt className="text-t-soft">{t.orderNumber}</dt><dd className="text-right font-semibold tabular-nums">#{placed.number}</dd>
+        <dt className="text-t-soft">{t.total}</dt><dd className="text-right font-semibold tabular-nums">{formatMoney(placed.total, store.currency)}</dd>
+      </dl>
+      <p className="mt-4 text-t-soft">{t.weWillCall} {t.cod}</p>
+      <Link to="/products" className={`${button} mt-8`}>{t.continueShopping}</Link>
     </div>
   );
-  if (!cart.lines.length) return <div><h1 className="font-t-heading text-3xl font-bold">{t.cart}</h1><p className="mt-4 text-t-soft">{t.emptyCart} <Link to="/products" className="underline">{t.continueShopping}</Link></p></div>;
+  if (!cart.lines.length) return (
+    <div className={`${wrap} pt-12`}>
+      <h1 className="font-t-heading text-4xl font-bold">{t.cart}</h1>
+      <p className="mt-4 text-lg text-t-soft">{t.emptyCart}</p>
+      <Link to="/products" className={`${button} mt-6`}>{t.continueShopping}</Link>
+    </div>
+  );
 
   const field = (k: keyof typeof form, label: string, type = 'text', autoComplete?: string) => (
     <label className="block text-sm">
@@ -352,13 +452,13 @@ function CartPage() {
     </label>
   );
   return (
-    <>
-      <h1 className="font-t-heading text-3xl font-bold">{t.cart}</h1>
-      <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
-        <ul className="divide-y divide-t-border rounded-t bg-t-card ring-1 ring-t-border">
+    <div className={`${wrap} pt-10`}>
+      <h1 className="font-t-heading text-4xl font-bold">{t.cart}</h1>
+      <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1fr)_400px]">
+        <ul className="divide-y divide-t-border border-y border-t-border">
           {cart.lines.map((l) => (
-            <li key={l.variant_id} className="flex items-center gap-4 p-4">
-              <div className="size-16 shrink-0 overflow-hidden rounded-t bg-t-border/40">{l.image && <img src={l.image} alt="" className="size-full object-cover" />}</div>
+            <li key={l.variant_id} className="flex items-center gap-4 py-4">
+              <div className="h-20 w-16 shrink-0 overflow-hidden rounded-t bg-t-card">{l.image && <img src={l.image} alt="" className="size-full object-cover" />}</div>
               <div className="min-w-0 flex-1">
                 <Link to={`/products/${l.product_id}`} className="font-medium hover:underline">{l.name}</Link>
                 {l.option && <p className="text-sm text-t-soft">{l.option}</p>}
@@ -370,9 +470,9 @@ function CartPage() {
               <button className="text-sm underline" onClick={() => cart.setQty(l.variant_id, 0)}>{t.remove}</button>
             </li>
           ))}
-          <li className="flex justify-between p-4 font-semibold"><span>{t.total}</span><span>{formatMoney(total, store.currency)}</span></li>
+          <li className="flex justify-between py-4 text-lg font-semibold"><span>{t.total}</span><span className="tabular-nums">{formatMoney(total, store.currency)}</span></li>
         </ul>
-        <form onSubmit={submit} className="h-fit space-y-4 rounded-t bg-t-card p-5 ring-1 ring-t-border" noValidate>
+        <form onSubmit={submit} className="h-fit space-y-4 rounded-t bg-t-card p-6 ring-1 ring-t-border ring-inset" noValidate>
           <h2 className="font-t-heading text-xl font-bold">{t.yourDetails}</h2>
           {error && <p role="alert" className="rounded-t border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
           {field('name', t.name, 'text', 'name')}
@@ -381,9 +481,9 @@ function CartPage() {
           {field('address', t.deliveryAddress, 'text', 'street-address')}
           {field('notes', t.notes)}
           <p className="text-sm text-t-soft">{t.cod}</p>
-          <button type="submit" disabled={busy} className="h-11 w-full rounded-t bg-t-accent font-semibold text-t-on-accent hover:opacity-90 disabled:opacity-60">{busy ? t.placing : `${t.placeOrder} · ${formatMoney(total, store.currency)}`}</button>
+          <button type="submit" disabled={busy} className={`${button} w-full`}>{busy ? t.placing : `${t.placeOrder}, ${formatMoney(total, store.currency)}`}</button>
         </form>
       </div>
-    </>
+    </div>
   );
 }

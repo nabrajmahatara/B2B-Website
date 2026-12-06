@@ -157,7 +157,7 @@ export function NewPurchaseOrder() {
             <tbody>
               {lines.map((l, i) => (
                 <tr key={l.variant.id} className="border-t border-line">
-                  <td className="py-2 pr-2">{l.variant.product_name}{optionLabel(l.variant) && <span className="text-ink/60"> · {optionLabel(l.variant)}</span>}<span className="block text-xs text-ink/50">{l.variant.sku} · {l.variant.quantity} in stock</span></td>
+                  <td className="py-2 pr-2">{l.variant.product_name}{optionLabel(l.variant) && <span className="text-ink/60">, {optionLabel(l.variant)}</span>}<span className="block text-xs text-ink/50">{l.variant.sku}, {l.variant.quantity} in stock</span></td>
                   <td className="pr-2"><Input aria-label="Quantity" inputMode="numeric" className="w-20" value={l.quantity} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, quantity: e.target.value } : x)))} /></td>
                   <td className="pr-2"><Input aria-label="Unit cost" inputMode="decimal" className="w-28" value={l.cost} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, cost: e.target.value } : x)))} /></td>
                   <td className="text-right"><Button variant="ghost" onClick={() => setLines(lines.filter((_, j) => j !== i))}>Remove</Button></td>
@@ -208,7 +208,7 @@ export function PurchaseOrderDetail() {
       {receive.isSuccess && <div className="mb-4"><Alert tone="green">Stock received and added to inventory</Alert></div>}
       <Card className="mb-4 p-4 text-sm">
         <p className="font-medium">{po.supplier?.name}</p>
-        <p className="text-ink/60">{[po.supplier?.contact_name, po.supplier?.phone, po.supplier?.email].filter(Boolean).join(' · ')}</p>
+        <p className="text-ink/60">{[po.supplier?.contact_name, po.supplier?.phone, po.supplier?.email].filter(Boolean).join(', ')}</p>
         {po.notes && <p className="mt-2 whitespace-pre-line">{po.notes}</p>}
       </Card>
       <Card className="overflow-x-auto p-4">

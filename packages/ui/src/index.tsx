@@ -4,56 +4,60 @@ const cx = (...c: (string | false | undefined | null)[]) => c.filter(Boolean).jo
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost';
 const variants: Record<Variant, string> = {
-  primary: 'bg-ink text-paper hover:bg-ink/85',
-  secondary: 'bg-white text-ink ring-1 ring-line hover:bg-paper',
-  danger: 'bg-white text-red-700 ring-1 ring-red-200 hover:bg-red-50',
-  ghost: 'text-ink hover:bg-ink/5',
+  primary: 'bg-ink text-white hover:bg-ink/88',
+  secondary: 'bg-white text-ink border border-line hover:border-ink/40',
+  danger: 'bg-white text-bad border border-bad/30 hover:bg-bad/5',
+  ghost: 'text-ink hover:bg-ink/6',
 };
 export function Button({ variant = 'primary', className, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
   return (
     <button
       {...p}
       className={cx(
-        'inline-flex h-9 items-center justify-center gap-2 rounded-md px-3.5 text-sm font-medium transition-colors',
-        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50',
+        // 40px tall on touch screens, 36px from the sm breakpoint up
+        'inline-flex h-10 items-center justify-center gap-2 rounded px-4 text-sm font-medium transition-colors sm:h-9',
+        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45',
         variants[variant], className,
       )}
     />
   );
 }
 
-const control = 'rounded-md border border-line bg-white px-3 text-sm text-ink placeholder:text-ink/40 focus:border-accent focus:outline-2 focus:outline-accent/30 aria-invalid:border-red-500';
+const control = 'rounded border border-line bg-white px-3 text-[15px] text-ink placeholder:text-ink/40 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 aria-invalid:border-bad sm:text-sm';
 
 /** Label + control + hint/error, wired with ids so screen readers announce the error. */
 export function Field({ label, error, hint, children }: { label: string; error?: string; hint?: string; children: (id: string, describedBy?: string) => ReactNode }) {
   const id = useId();
   const msgId = error || hint ? `${id}-msg` : undefined;
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-1">
       <label htmlFor={id} className="block text-sm font-medium text-ink">{label}</label>
       {children(id, msgId)}
-      {(error || hint) && <p id={msgId} className={cx('text-xs', error ? 'text-red-700' : 'text-ink/60')}>{error || hint}</p>}
+      {(error || hint) && <p id={msgId} className={cx('text-xs leading-snug', error ? 'text-bad' : 'text-ink/60')}>{error || hint}</p>}
     </div>
   );
 }
 // Full width unless the caller sets its own width (two width classes would fight over which one wins).
 const width = (className?: string) => (/(^|\s)w-/.test(className ?? '') ? '' : 'w-full');
-export const Input = ({ className, ...p }: InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={cx(control, width(className), 'h-9', className)} />;
+export const Input = ({ className, ...p }: InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={cx(control, width(className), 'h-10 sm:h-9', className)} />;
 export const Textarea = ({ className, ...p }: TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea {...p} className={cx(control, width(className), 'py-2', className)} />;
-export const Select = ({ className, ...p }: SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} className={cx(control, width(className), 'h-9', className)} />;
+export const Select = ({ className, ...p }: SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} className={cx(control, width(className), 'h-10 sm:h-9', className)} />;
 
 export const Card = ({ className, children }: { className?: string; children: ReactNode }) => (
-  <div className={cx('rounded-lg border border-line bg-white', className)}>{children}</div>
+  <div className={cx('rounded-md border border-line bg-white', className)}>{children}</div>
 );
 
-const tones = { neutral: 'bg-ink/5 text-ink/70', green: 'bg-emerald-50 text-emerald-800', amber: 'bg-amber-50 text-amber-800', red: 'bg-red-50 text-red-800' };
+// Status reads from a coloured dot plus the word, so it survives colour blindness and greyscale printing.
+const tones = { neutral: 'bg-ink/35', green: 'bg-good', amber: 'bg-warn', red: 'bg-bad' };
 export const Badge = ({ tone = 'neutral', children }: { tone?: keyof typeof tones; children: ReactNode }) => (
-  <span className={cx('inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium', tones[tone])}>{children}</span>
+  <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium text-ink/80">
+    <span aria-hidden="true" className={cx('size-2 rounded-full', tones[tone])} />{children}
+  </span>
 );
 
 export function Alert({ tone = 'red', children }: { tone?: 'red' | 'amber' | 'green'; children: ReactNode }) {
-  const c = { red: 'border-red-200 bg-red-50 text-red-800', amber: 'border-amber-200 bg-amber-50 text-amber-900', green: 'border-emerald-200 bg-emerald-50 text-emerald-800' }[tone];
-  return <div role={tone === 'red' ? 'alert' : 'status'} className={cx('rounded-md border px-3 py-2 text-sm', c)}>{children}</div>;
+  const c = { red: 'border-bad bg-bad/6', amber: 'border-warn bg-warn/8', green: 'border-good bg-good/8' }[tone];
+  return <div role={tone === 'red' ? 'alert' : 'status'} className={cx('rounded-r border-l-[3px] px-3 py-2 text-sm text-ink', c)}>{children}</div>;
 }
 
 // ---------- Seasonal effects ----------

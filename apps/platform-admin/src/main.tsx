@@ -12,8 +12,8 @@ const date = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString(un
 const TONE: Record<string, 'neutral' | 'green' | 'amber' | 'red'> = { trialing: 'amber', active: 'green', past_due: 'red', read_only: 'red', suspended: 'red', cancelled: 'neutral' };
 const StatusBadge = ({ status }: { status: string }) => <Badge tone={TONE[status] ?? 'neutral'}>{status.replace('_', ' ')}</Badge>;
 function Title({ title, children }: { title: string; children?: ReactNode }) {
-  useEffect(() => { document.title = `${title} · Platform admin`; }, [title]);
-  return <div className="mb-6 flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-semibold tracking-tight">{title}</h1><div className="flex gap-2">{children}</div></div>;
+  useEffect(() => { document.title = `${title} | Platform admin`; }, [title]);
+  return <div className="mb-5 flex flex-wrap items-end justify-between gap-3"><h1 className="text-[22px] font-semibold leading-tight">{title}</h1><div className="flex flex-wrap gap-2">{children}</div></div>;
 }
 
 // ---------- Session ----------
@@ -41,37 +41,46 @@ function Login() {
   const login = useMutation({ mutationFn: () => send<Session>('POST', '/auth/login', { email, password }), onSuccess: (s) => { setToken(s.access_token); navigate('/', { replace: true }); } });
   const submit = (e: FormEvent) => { e.preventDefault(); login.mutate(); };
   return (
-    <div className="grid min-h-screen place-items-center bg-paper p-4 font-sans text-ink">
-      <Card className="w-full max-w-sm p-6">
-        <h1 className="text-xl font-semibold">Platform admin</h1>
+    <div className="grid min-h-screen bg-rail font-sans text-ink md:grid-cols-[1fr_440px]">
+      <div className="hidden flex-col justify-end p-10 text-white/70 md:flex">
+        <p className="max-w-sm text-sm leading-relaxed">Operator access to every store on the platform. Actions here are recorded against your account.</p>
+      </div>
+      <div className="flex flex-col justify-center bg-white px-6 py-10 sm:px-10">
+        <p className="text-sm font-medium text-mark">Platform admin</p>
+        <h1 className="mt-1 text-2xl font-semibold">Log in</h1>
         <form onSubmit={submit} className="mt-6 space-y-4">
           {login.isError && <Alert>{errMsg(login.error)}</Alert>}
           <Field label="Email">{(id) => <Input id={id} type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
           <Field label="Password">{(id) => <Input id={id} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
           <Button type="submit" className="w-full" disabled={login.isPending}>{login.isPending ? 'Logging in…' : 'Log in'}</Button>
         </form>
-      </Card>
+      </div>
     </div>
   );
 }
 
 function Layout() {
   const { admin, logout } = useAuth();
-  const link = ({ isActive }: { isActive: boolean }) => `block rounded-md px-3 py-2 text-sm ${isActive ? 'bg-ink text-paper' : 'text-ink/80 hover:bg-ink/5'}`;
+  const link = ({ isActive }: { isActive: boolean }) =>
+    `block whitespace-nowrap border-l-[3px] px-4 py-2 text-sm md:py-1.5 ${isActive ? 'border-mark bg-white/8 font-medium text-white' : 'border-transparent text-white/65 hover:text-white'}`;
   const nav = [['/', 'Overview'], ['/stores', 'Stores'], ['/plans', 'Plans'], ['/support', 'Support'], ['/templates', 'Starter themes']];
   return (
-    <div className="min-h-screen bg-paper font-sans text-ink md:grid md:grid-cols-[200px_1fr]">
-      <aside className="border-b border-line bg-white md:min-h-screen md:border-b-0 md:border-r">
-        <div className="flex items-center justify-between px-4 py-4 md:block">
-          <p className="font-semibold">Platform admin</p>
-          <Button variant="ghost" className="md:hidden" onClick={logout}>Log out</Button>
+    <div className="min-h-screen bg-paper font-sans text-ink md:grid md:grid-cols-[208px_1fr]">
+      <aside className="bg-rail text-white md:sticky md:top-0 md:flex md:h-screen md:flex-col">
+        <div className="flex items-center justify-between px-4 py-3 md:block md:py-5">
+          <p className="text-sm font-semibold">Platform admin</p>
+          <p className="hidden text-xs text-white/50 md:block">All stores</p>
+          <button className="text-sm text-white/75 md:hidden" onClick={logout}>Log out</button>
         </div>
-        <nav aria-label="Admin" className="flex gap-1 overflow-x-auto px-3 pb-3 md:block md:space-y-1">
+        <nav aria-label="Admin" className="flex overflow-x-auto md:block">
           {nav.map(([to, label]) => <NavLink key={to} to={to} end={to === '/'} className={link}>{label}</NavLink>)}
         </nav>
-        <div className="hidden px-4 pt-6 md:block"><p className="text-xs text-ink/60">{admin.email}</p><button onClick={logout} className="mt-1 text-xs underline">Log out</button></div>
+        <div className="mt-auto hidden border-t border-white/10 px-4 py-4 text-xs md:block">
+          <p className="truncate text-white/70">{admin.email}</p>
+          <button onClick={logout} className="mt-1 text-white hover:underline">Log out</button>
+        </div>
       </aside>
-      <main className="mx-auto w-full max-w-6xl p-4 md:p-8"><Outlet /></main>
+      <main className="mx-auto w-full max-w-7xl p-4 md:px-8 md:py-6"><Outlet /></main>
     </div>
   );
 }
@@ -87,48 +96,66 @@ function Overview() {
   const q = useQuery({ queryKey: ['revenue'], queryFn: () => api<Revenue>('/revenue') });
   if (q.isError) return <Alert>{errMsg(q.error)}</Alert>;
   const r = q.data;
-  const stat = (label: string, value: ReactNode, to?: string) => (
-    <Card className="p-4"><p className="text-sm text-ink/60">{label}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>{to && <Link to={to} className="text-xs underline">View</Link>}</Card>
-  );
+  const totalStores = r ? Object.values(r.by_status).reduce((a, b) => a + b, 0) : 0;
+  const attention = r ? r.failed_payments.length + r.overdue_stores.length + r.open_support_requests : 0;
   return (
     <>
       <Title title="Overview" />
       {r && (
         <>
-          <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-            {stat('Monthly recurring revenue', npr(r.mrr))}
-            {stat('Collected this month', npr(r.collected_this_month))}
-            {stat('New stores this month', r.new_stores_this_month, '/stores')}
-            {stat('Cancelled this month', r.cancelled_this_month, '/stores?status=cancelled')}
-          </div>
-          <div className="mb-6 flex flex-wrap gap-2 text-sm">
-            {Object.entries(r.by_status).map(([s, n]) => <Link key={s} to={`/stores?status=${s}`} className="rounded-md border border-line bg-white px-3 py-1.5 hover:bg-ink/5"><StatusBadge status={s} /> <span className="tabular-nums">{n}</span></Link>)}
-            <Link to="/support" className="rounded-md border border-line bg-white px-3 py-1.5 hover:bg-ink/5">Open support requests: {r.open_support_requests}</Link>
-          </div>
-          <div className="grid gap-5 lg:grid-cols-2">
-            <Card className="overflow-x-auto">
-              <h2 className="border-b border-line p-3 font-semibold">Failed payments (30 days)</h2>
-              {!r.failed_payments.length ? <p className="p-4 text-sm text-ink/60">None.</p> : (
-                <table className="w-full text-sm"><tbody>{r.failed_payments.map((p) => (
-                  <tr key={p.id} className="border-b border-line last:border-0">
-                    <td className="p-3">{p.store ? <Link className="hover:underline" to={`/stores/${p.store.id}`}>{p.store.name}</Link> : '—'}</td>
-                    <td>{p.provider}</td><td className="tabular-nums">{npr(p.amount)}</td><td className="text-xs text-ink/60">{p.reason}</td><td className="p-3 text-right">{date(p.created_at)}</td>
-                  </tr>
-                ))}</tbody></table>
-              )}
-            </Card>
-            <Card className="overflow-x-auto">
-              <h2 className="border-b border-line p-3 font-semibold">Overdue stores</h2>
-              {!r.overdue_stores.length ? <p className="p-4 text-sm text-ink/60">None.</p> : (
-                <ul>{r.overdue_stores.map((s) => (
-                  <li key={s.id} className="flex justify-between border-b border-line p-3 text-sm last:border-0"><Link className="hover:underline" to={`/stores/${s.id}`}>{s.name}</Link><StatusBadge status={s.status} /></li>
-                ))}</ul>
-              )}
-            </Card>
+          <dl className="grid grid-cols-2 overflow-hidden rounded border border-line bg-white lg:grid-cols-4">
+            {([['Monthly recurring revenue', npr(r.mrr)], ['Collected this month', npr(r.collected_this_month)],
+              ['New stores this month', r.new_stores_this_month, '/stores'], ['Cancelled this month', r.cancelled_this_month, '/stores?status=cancelled']] as [string, ReactNode, string?][]).map(([label, value, to], i) => (
+              <div key={label} className={`px-4 py-3 ${i % 2 ? 'border-l border-line' : ''} ${i > 1 ? 'border-t border-line lg:border-t-0 lg:border-l' : ''}`}>
+                <dt className="text-xs text-ink/60">{label}</dt>
+                <dd className="mt-0.5 text-xl font-semibold tabular-nums">{to ? <Link to={to} className="hover:text-accent">{value}</Link> : value}</dd>
+              </div>
+            ))}
+          </dl>
+
+          <section aria-labelledby="mix" className="mt-5 rounded border border-line bg-white p-4">
+            <div className="flex items-baseline justify-between"><h2 id="mix" className="text-sm font-semibold">Stores by status</h2><span className="text-xs tabular-nums text-ink/60">{totalStores} in total</span></div>
+            {/* Share of stores in each status, in the same colours as the dots below. */}
+            <div className="mt-3 flex h-2.5 overflow-hidden rounded-sm bg-paper" aria-hidden="true">
+              {Object.entries(r.by_status).map(([s, n]) => <div key={s} style={{ width: `${(n / Math.max(1, totalStores)) * 100}%` }} className={{ green: 'bg-good', amber: 'bg-warn', red: 'bg-bad', neutral: 'bg-ink/35' }[TONE[s] ?? 'neutral']} />)}
+            </div>
+            <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+              {Object.entries(r.by_status).map(([s, n]) => <li key={s}><Link to={`/stores?status=${s}`} className="hover:text-accent"><StatusBadge status={s} /> <span className="ml-1 tabular-nums">{n}</span></Link></li>)}
+            </ul>
+          </section>
+
+          <h2 className="mb-2 mt-7 flex items-baseline gap-2 text-base font-semibold">Needs attention <span className="text-sm font-normal tabular-nums text-ink/60">{attention}</span></h2>
+          <div className="grid gap-4 lg:grid-cols-3">
+            <AttentionList title="Failed payments, last 30 days" empty="No failed payments." count={r.failed_payments.length}>
+              {r.failed_payments.map((p) => (
+                <li key={p.id} className="px-4 py-2.5 text-sm">
+                  <div className="flex justify-between gap-3">{p.store ? <Link className="font-medium hover:text-accent" to={`/stores/${p.store.id}`}>{p.store.name}</Link> : <span>Unknown store</span>}<span className="tabular-nums">{npr(p.amount)}</span></div>
+                  <p className="text-xs text-ink/60">{p.provider}, {date(p.created_at)}{p.reason && `: ${p.reason}`}</p>
+                </li>
+              ))}
+            </AttentionList>
+            <AttentionList title="Overdue stores" empty="No stores are overdue." count={r.overdue_stores.length}>
+              {r.overdue_stores.map((s) => (
+                <li key={s.id} className="flex justify-between px-4 py-2.5 text-sm"><Link className="font-medium hover:text-accent" to={`/stores/${s.id}`}>{s.name}</Link><StatusBadge status={s.status} /></li>
+              ))}
+            </AttentionList>
+            <AttentionList title="Open support requests" empty="No open requests." count={r.open_support_requests}>
+              {r.open_support_requests > 0 && <li className="px-4 py-2.5 text-sm"><Link to="/support" className="text-accent hover:underline">Answer {r.open_support_requests} {r.open_support_requests === 1 ? 'request' : 'requests'}</Link></li>}
+            </AttentionList>
           </div>
         </>
       )}
     </>
+  );
+}
+
+/** A list that carries an amber rule only while it has something in it. */
+function AttentionList({ title, empty, count, children }: { title: string; empty: string; count: number; children: ReactNode }) {
+  return (
+    <section className={`rounded border border-line bg-white ${count ? 'border-l-[3px] border-l-mark' : ''}`}>
+      <h3 className="flex justify-between border-b border-line px-4 py-2.5 text-sm font-semibold">{title}<span className="tabular-nums text-ink/60">{count}</span></h3>
+      {count ? <ul className="divide-y divide-line">{children}</ul> : <p className="px-4 py-3 text-sm text-ink/60">{empty}</p>}
+    </section>
   );
 }
 
@@ -160,12 +187,12 @@ function Stores() {
       <Card className="overflow-x-auto">
         {q.data && !q.data.items.length && <p className="p-6 text-sm text-ink/60">No stores found.</p>}
         {!!q.data?.items.length && (
-          <table className="w-full text-sm">
+          <table className="w-full whitespace-nowrap text-sm">
             <thead className="border-b border-line text-left text-xs text-ink/60"><tr><th className="p-3 font-medium">Store</th><th className="font-medium">Plan</th><th className="font-medium">Status</th><th className="font-medium">Paid until</th><th className="font-medium">Signed up</th><th className="p-3 font-medium">Last active</th></tr></thead>
             <tbody>{q.data.items.map((s) => (
               <tr key={s.id} className="border-b border-line last:border-0 hover:bg-paper">
                 <td className="p-3"><Link to={`/stores/${s.id}`} className="font-medium hover:underline">{s.name}</Link><span className="block text-xs text-ink/60">{s.subdomain}</span></td>
-                <td>{s.plan}{s.interval === 'annual' && <span className="text-xs text-ink/60"> · yearly</span>}</td>
+                <td>{s.plan}{s.interval === 'annual' && <span className="text-xs text-ink/60">, yearly</span>}</td>
                 <td><StatusBadge status={s.status} />{s.suspended_by_admin && <span className="block text-xs text-red-700">by admin</span>}</td>
                 <td>{date(s.paid_until)}</td><td>{date(s.created_at)}</td><td className="p-3">{date(s.last_active_at)}</td>
               </tr>
@@ -222,7 +249,7 @@ function StoreDetail() {
           <p className="text-ink/60">Store</p>
           <p className="font-medium">{s.subdomain}</p>
           <p className="mt-2"><StatusBadge status={s.status} /> {s.status_reason && <span className="text-xs text-ink/60">{s.status_reason}</span>}</p>
-          <p className="mt-2 text-ink/70">Signed up {date(s.created_at)} · last active {date(s.last_active_at)}</p>
+          <p className="mt-2 text-ink/70">Signed up {date(s.created_at)}, last active {date(s.last_active_at)}</p>
           <p className="text-ink/70">{s.business_type}</p>
         </Card>
         <Card className="p-4 text-sm">
@@ -231,23 +258,23 @@ function StoreDetail() {
         </Card>
         <Card className="p-4 text-sm">
           <p className="text-ink/60">Subscription</p>
-          <p className="font-medium">{sub.plan.name} · {sub.interval === 'annual' ? 'yearly' : 'monthly'}</p>
+          <p className="font-medium">{sub.plan.name}, {sub.interval === 'annual' ? 'yearly' : 'monthly'}</p>
           <p>Period ends {date(sub.current_period_end)}{sub.cancel_at_period_end && ' (cancelling)'}</p>
           {sub.past_due_since && <p className="text-red-700">Overdue since {date(sub.past_due_since)}</p>}
-          <p className="mt-2 text-ink/70">{Object.entries(q.data.usage).filter(([k]) => k !== 'storage_mb').map(([k, v]) => `${k}: ${v}/${q.data.limits[k] ?? '∞'}`).join(' · ')}</p>
+          <p className="mt-2 text-ink/70">{Object.entries(q.data.usage).filter(([k]) => k !== 'storage_mb').map(([k, v]) => `${k}: ${v}/${q.data.limits[k] ?? '∞'}`).join(', ')}</p>
         </Card>
       </div>
       <div className="grid gap-5 lg:grid-cols-2">
         <Card className="overflow-x-auto">
           <h2 className="border-b border-line p-3 font-semibold">Invoices</h2>
-          <table className="w-full text-sm"><tbody>{q.data.invoices.map((i) => (
+          <table className="w-full whitespace-nowrap text-sm"><tbody>{q.data.invoices.map((i) => (
             <tr key={i.id} className="border-b border-line last:border-0"><td className="p-3">#{i.number}</td><td>{date(i.period_start)}</td><td className="tabular-nums">{npr(i.amount)}</td><td className="p-3 text-right"><Badge tone={i.status === 'paid' ? 'green' : i.status === 'open' ? 'amber' : 'neutral'}>{i.status}</Badge></td></tr>
           ))}</tbody></table>
           {!q.data.invoices.length && <p className="p-4 text-sm text-ink/60">None.</p>}
         </Card>
         <Card className="overflow-x-auto">
           <h2 className="border-b border-line p-3 font-semibold">Payments</h2>
-          <table className="w-full text-sm"><tbody>{q.data.payments.map((p) => (
+          <table className="w-full whitespace-nowrap text-sm"><tbody>{q.data.payments.map((p) => (
             <tr key={p.id} className="border-b border-line last:border-0"><td className="p-3">{date(p.created_at)}</td><td>{p.provider}</td><td className="tabular-nums">{npr(p.amount)}</td><td className="p-3 text-right"><Badge tone={p.status === 'paid' ? 'green' : p.status === 'failed' ? 'red' : 'amber'}>{p.status}</Badge>{p.failure_reason && <span className="block text-xs text-ink/60">{p.failure_reason}</span>}</td></tr>
           ))}</tbody></table>
           {!q.data.payments.length && <p className="p-4 text-sm text-ink/60">None.</p>}
@@ -269,13 +296,13 @@ function Plans() {
       <Title title="Plans">{!editing && <Button onClick={() => setEditing('new')}>New plan</Button>}</Title>
       {editing && <Card className="mb-5 p-5"><PlanForm plan={editing === 'new' ? undefined : editing} onDone={() => setEditing(null)} /></Card>}
       <Card className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="w-full whitespace-nowrap text-sm">
           <thead className="border-b border-line text-left text-xs text-ink/60"><tr><th className="p-3 font-medium">Plan</th><th className="font-medium">Monthly</th><th className="font-medium">Yearly</th><th className="font-medium">Limits</th><th className="font-medium">Stores</th><th className="p-3" /></tr></thead>
           <tbody>{q.data?.items.map((p) => (
             <tr key={p.id} className="border-b border-line last:border-0">
-              <td className="p-3"><span className="font-medium">{p.name}</span> {p.status === 'archived' && <Badge>archived</Badge>}<span className="block text-xs text-ink/60">{p.code} · {p.features.join(', ') || 'no extra features'}</span></td>
+              <td className="p-3"><span className="font-medium">{p.name}</span> {p.status === 'archived' && <Badge>archived</Badge>}<span className="block text-xs text-ink/60">{p.code}, {p.features.join(', ') || 'no extra features'}</span></td>
               <td className="tabular-nums">{npr(p.monthly_price)}</td><td className="tabular-nums">{npr(p.annual_price)}</td>
-              <td className="text-xs">{LIMITS.map(([k]) => `${k} ${p.limits[k] ?? '∞'}`).join(' · ')}</td><td className="tabular-nums">{p.stores}</td>
+              <td className="text-xs">{LIMITS.map(([k]) => `${k} ${p.limits[k] ?? '∞'}`).join(', ')}</td><td className="tabular-nums">{p.stores}</td>
               <td className="p-3 text-right"><Button variant="ghost" onClick={() => setEditing(p)}>Edit</Button></td>
             </tr>
           ))}</tbody>
@@ -359,7 +386,7 @@ function Support() {
       <div className="space-y-3">{q.data?.items.map((t) => (
         <Card key={t.id} className="p-4">
           <div className="flex flex-wrap justify-between gap-2">
-            <div><p className="font-medium">{t.subject}</p><p className="text-xs text-ink/60">{t.store ? <Link className="underline" to={`/stores/${t.store.id}`}>{t.store.name}</Link> : 'Deleted store'} · {new Date(t.created_at).toLocaleString()}</p></div>
+            <div><p className="font-medium">{t.subject}</p><p className="text-xs text-ink/60">{t.store ? <Link className="underline" to={`/stores/${t.store.id}`}>{t.store.name}</Link> : 'Deleted store'}, {new Date(t.created_at).toLocaleString()}</p></div>
             <Button variant="secondary" disabled={toggle.isPending} onClick={() => toggle.mutate(t)}>{t.status === 'open' ? 'Mark closed' : 'Reopen'}</Button>
           </div>
           <p className="mt-2 whitespace-pre-line text-sm text-ink/80">{t.message}</p>

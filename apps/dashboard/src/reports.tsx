@@ -67,7 +67,7 @@ export function Reports() {
           <Select id={id} value={period} onChange={(e) => setPeriod(e.target.value as 'day' | 'week' | 'month')}><option value="day">Day</option><option value="week">Week</option><option value="month">Month</option></Select>
         )}</Field>
       </Card>
-      <p className="mb-4 hidden text-sm print:block">{store.name} · {from} to {to}</p>
+      <p className="mb-4 hidden text-sm print:block">{store.name}, {from} to {to}</p>
       {error && <div className="mb-4"><Alert>{errMsg(error)}</Alert></div>}
 
       {summary.data && (
@@ -118,7 +118,7 @@ export function Reports() {
               <thead className="text-left text-xs text-ink/60"><tr><th className="p-3 font-medium">Item</th><th className="text-right font-medium">In stock</th><th className="p-3 text-right font-medium">Alert at</th></tr></thead>
               <tbody>{low.data.items.map((r) => (
                 <tr key={r.variant_id} className="border-t border-line">
-                  <td className="p-3"><Link className="hover:underline" to={`/products/${r.product_id}`}>{r.name}</Link>{r.option && <span className="text-ink/60"> · {r.option}</span>}<span className="block text-xs text-ink/50">{r.sku}</span></td>
+                  <td className="p-3"><Link className="hover:underline" to={`/products/${r.product_id}`}>{r.name}</Link>{r.option && <span className="text-ink/60">, {r.option}</span>}<span className="block text-xs text-ink/50">{r.sku}</span></td>
                   <td className={`text-right tabular-nums ${r.quantity === 0 ? 'font-semibold text-red-700' : ''}`}>{r.quantity}</td><td className="p-3 text-right tabular-nums">{r.low_stock_level}</td>
                 </tr>
               ))}</tbody>

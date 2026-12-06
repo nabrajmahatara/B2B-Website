@@ -31,7 +31,7 @@ export function formatMoney(minor: number, currency = 'NPR'): string {
 }
 
 // ---------- Themes ----------
-export const FONTS = ['Inter', 'Poppins', 'Mukta', 'Noto Sans Devanagari', 'Playfair Display', 'Lora', 'Merriweather', 'Roboto Slab', 'Fraunces'] as const;
+export const FONTS = ['Inter', 'Poppins', 'Mukta', 'Martel', 'Noto Sans Devanagari', 'Playfair Display', 'Lora', 'Merriweather', 'Roboto Slab', 'Fraunces'] as const;
 export const EFFECTS = ['none', 'confetti', 'snow', 'petals', 'leaves'] as const;
 export const COLOR_KEYS = [
   'background', 'card', 'text', 'soft_text', 'accent', 'on_accent', 'border',
@@ -141,7 +141,9 @@ const starter = (name: string, colors: Palette, t: Partial<ThemeInput> & Pick<Th
 export function starterThemes(storeName: string): ThemeInput[] {
   const welcome = { headline: storeName, subtext: 'Quality products, friendly service.', banner: '', button: 'Shop now' };
   return [
-    starter('Default', palette({ background: '#faf9f7', text: '#1c1b22', accent: '#0f766e' }), { text: welcome }),
+    // Martel and Mukta both carry Devanagari, so the Nepali storefront keeps one typeface instead of falling back.
+    starter('Default', palette({ background: '#fbfbf9', text: '#1d1f1c', soft_text: '#5a5d57', accent: '#8e1b2c', border: '#e2e1dc', footer_text: '#f1f0ec' }),
+      { text: welcome, fonts: { heading: 'Martel', body: 'Mukta' }, radius: 4 }),
     starter('Birthday', palette({ background: '#fff7fb', text: '#2a1630', accent: '#c026d3' }), {
       text: { ...welcome, banner: "It's our birthday! Thank you for celebrating with us.", headline: 'Celebrate with us' }, effect: 'confetti' }),
     starter('Christmas', palette({ background: '#fbf8f3', text: '#1f2a1f', accent: '#b91c1c', header_bg: '#14532d', header_text: '#ffffff' }), {

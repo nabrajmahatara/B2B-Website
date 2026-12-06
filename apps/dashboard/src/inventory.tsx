@@ -67,10 +67,11 @@ export function Products() {
                 <div className="size-12 shrink-0 overflow-hidden rounded bg-paper">{p.images[0] && <img src={p.images[0]} alt="" className="size-full object-cover" />}</div>
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium">{p.name}</p>
-                  <p className="text-xs text-ink/60">{p.category || 'Uncategorised'} · {p.variants.length} variant{p.variants.length !== 1 && 's'} · {formatMoney(Math.min(...p.variants.map((v) => v.selling_price)), store.currency)}</p>
+                  <p className="text-sm text-ink/60">{p.category || 'Uncategorised'}, {p.variants.length} variant{p.variants.length !== 1 && 's'}</p>
                 </div>
-                <div className="text-right">
-                  <p className="font-medium tabular-nums">{p.total_quantity}</p>
+                <p className="hidden w-28 text-right text-sm tabular-nums text-ink/75 sm:block">{formatMoney(Math.min(...p.variants.map((v) => v.selling_price)), store.currency)}</p>
+                <div className="w-20 text-right">
+                  <p className="font-semibold tabular-nums">{p.total_quantity}<span className="ml-1 text-xs font-normal text-ink/55">in stock</span></p>
                   <div className="mt-0.5 flex justify-end gap-1">
                     {p.low_stock && <Badge tone="amber">Low</Badge>}
                     {!p.online && <Badge>Hidden</Badge>}
@@ -262,7 +263,7 @@ function VariantsPanel({ product, editable }: { product: Product; editable: bool
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
               <div className="min-w-40 flex-1">
                 <p className="font-medium">{variantLabel(v)}</p>
-                <p className="text-xs text-ink/60">SKU {v.sku}{v.barcode && ` · ${v.barcode}`} · {formatMoney(v.selling_price, store.currency)}{v.cost_price !== undefined && ` (cost ${formatMoney(v.cost_price, store.currency)})`}</p>
+                <p className="text-xs text-ink/60">SKU {v.sku}{v.barcode && `, ${v.barcode}`}, {formatMoney(v.selling_price, store.currency)}{v.cost_price !== undefined && ` (cost ${formatMoney(v.cost_price, store.currency)})`}</p>
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-lg font-semibold tabular-nums">{v.quantity}</span>
