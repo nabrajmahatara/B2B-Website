@@ -22,7 +22,7 @@ export function Button({ variant = 'primary', className, ...p }: ButtonHTMLAttri
   );
 }
 
-const control = 'w-full rounded-md border border-line bg-white px-3 text-sm text-ink placeholder:text-ink/40 focus:border-accent focus:outline-2 focus:outline-accent/30 aria-invalid:border-red-500';
+const control = 'rounded-md border border-line bg-white px-3 text-sm text-ink placeholder:text-ink/40 focus:border-accent focus:outline-2 focus:outline-accent/30 aria-invalid:border-red-500';
 
 /** Label + control + hint/error, wired with ids so screen readers announce the error. */
 export function Field({ label, error, hint, children }: { label: string; error?: string; hint?: string; children: (id: string, describedBy?: string) => ReactNode }) {
@@ -36,9 +36,11 @@ export function Field({ label, error, hint, children }: { label: string; error?:
     </div>
   );
 }
-export const Input = ({ className, ...p }: InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={cx(control, 'h-9', className)} />;
-export const Textarea = ({ className, ...p }: TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea {...p} className={cx(control, 'py-2', className)} />;
-export const Select = ({ className, ...p }: SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} className={cx(control, 'h-9', className)} />;
+// Full width unless the caller sets its own width (two width classes would fight over which one wins).
+const width = (className?: string) => (/(^|\s)w-/.test(className ?? '') ? '' : 'w-full');
+export const Input = ({ className, ...p }: InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={cx(control, width(className), 'h-9', className)} />;
+export const Textarea = ({ className, ...p }: TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea {...p} className={cx(control, width(className), 'py-2', className)} />;
+export const Select = ({ className, ...p }: SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} className={cx(control, width(className), 'h-9', className)} />;
 
 export const Card = ({ className, children }: { className?: string; children: ReactNode }) => (
   <div className={cx('rounded-lg border border-line bg-white', className)}>{children}</div>
