@@ -9,6 +9,11 @@ type Handler = (job: Job, r: Repos) => Promise<{ output?: string; summary?: unkn
 const handlers: Partial<Record<Job['type'], Handler>> = {};
 export const defineJob = (type: Job['type'], h: Handler) => { handlers[type] = h; };
 
+// Delayed tasks (e.g. expiring an unpaid order) carry only ids and leave no job document behind.
+type TaskData = { store_id: string; id: string };
+const tasks: Record<string, (d: TaskData) => Promise<void>> = {};
+export const defineTask = (name: string, fn: (d: TaskData) => Promise<void>) => { tasks[name] = fn; };
+
 const QUEUE = 'jobs';
 let queue: Queue | null = null;
 let worker: Worker | null = null;
@@ -41,12 +46,24 @@ export async function enqueue(r: Repos, type: Job['type'], userId: string, param
   return job;
 }
 
+/** Runs a task after a delay. With Redis the delay survives restarts and failures are retried. */
+export async function schedule(name: string, data: TaskData, delayMs: number) {
+  if (queue) {
+    await queue.add(name, data, {
+      jobId: `${name}-${data.id}`, delay: delayMs, attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: 1000, removeOnFail: 1000,
+    });
+  } else {
+    // shortcut: without Redis the timer is lost if the process restarts; set REDIS_URL in production.
+    setTimeout(() => tasks[name](data).catch(() => {}), delayMs).unref();
+  }
+}
+
 // shortcut: the worker runs inside the API process; move it to its own process when jobs get heavy.
 export function startJobs(log: { error: (o: object, m: string) => void }) {
   if (!config.REDIS_URL) return;
   const connection = new Redis(config.REDIS_URL, { maxRetriesPerRequest: null });
   queue = new Queue(QUEUE, { connection });
-  worker = new Worker(QUEUE, (j) => runJob(j.data.store_id, j.data.job_id), { connection, concurrency: 2 });
+  worker = new Worker(QUEUE, (j) => (tasks[j.name] ? tasks[j.name](j.data) : runJob(j.data.store_id, j.data.job_id)), { connection, concurrency: 2 });
   worker.on('failed', (j, err) => log.error({ err, job_id: j?.id, attempts: j?.attemptsMade }, 'job failed'));
 }
 export async function stopJobs() {

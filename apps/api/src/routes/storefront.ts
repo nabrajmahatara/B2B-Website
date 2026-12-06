@@ -3,8 +3,10 @@ import { z } from 'zod';
 import { monthDayIn, resolveLiveTheme, webOrderSchema } from '@platform/shared';
 import { limit, themeCacheKey } from '../auth.js';
 import { cache } from '../cache.js';
+import { config } from '../config.js';
 import type { Product, Repos, Store, Variant } from '../db.js';
 import { AppError, notFound, parse } from '../errors.js';
+import { schedule } from '../jobs.js';
 import { placeOrder } from './orders.js';
 
 const THEME_TTL = 60; // automatic theme switches show up within a minute of midnight; saves invalidate at once
@@ -85,6 +87,8 @@ storefrontRouter.post('/orders', async (req, res) => {
     channel: 'web', status: 'new', items: input.items, contact: input.customer, notes: input.notes, payment_method: 'cod', onlineOnly: true,
     idempotency_key: parse(z.string().max(100).optional(), req.get('idempotency-key')),
   });
+  // A retried checkout returns the same order; the task id makes the second schedule a no-op.
+  if (order.status === 'new') await schedule('order_expiry', { store_id: req.store!.id, id: order.id }, config.ORDER_EXPIRY_MINUTES * 60_000);
   const items = await r.orderItems.forOrders([order.id]);
   req.log.info({ store_id: req.store!.id, order_id: order.id, total: order.total }, 'web order');
   res.status(201).json({

@@ -15,6 +15,8 @@ const schema = z.object({
   STORE_JWT_SECRET: z.string().min(32, 'STORE_JWT_SECRET must be at least 32 characters'),
   TRUST_PROXY: z.coerce.number().default(0),
   LOG_LEVEL: z.string().default('info'),
+  // Website orders still 'new' after this long are cancelled and their stock released.
+  ORDER_EXPIRY_MINUTES: z.coerce.number().int().min(1).max(10080).default(60),
 });
 
 const parsed = schema.safeParse(process.env);

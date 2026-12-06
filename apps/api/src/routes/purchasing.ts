@@ -94,8 +94,8 @@ for (const [action, t] of Object.entries(transitions)) {
 }
 
 /**
- * Receive stock against a PO. Each line raises the variant's quantity and leaves a movement, all in one
- * transaction. A line can never push received past ordered. With an Idempotency-Key, a retry is a no-op.
+ * Receive stock against a PO. Each line raises the variant's quantity, sets its cost price to the line's unit
+ * cost and leaves a movement, all in one transaction. A line can never push received past ordered. With an Idempotency-Key, a retry is a no-op.
  */
 purchaseOrdersRouter.post('/:id/receive', async (req, res) => {
   const { lines } = parse(receiveSchema, req.body);
@@ -118,6 +118,8 @@ purchaseOrdersRouter.post('/:id/receive', async (req, res) => {
         if (!item) throw new AppError(409, 'OVER_RECEIVE', 'Received quantity would exceed what was ordered', { item_id: line.item_id });
         const v = await r.variants.increment(item.variant_id, line.quantity, tx);
         if (!v) throw notFound('Variant');
+        // Later sales snapshot this cost, so profit reports follow the latest buying price.
+        if (v.cost_price !== item.unit_cost) await r.variants.update(v.id, { cost_price: item.unit_cost }, tx);
         await r.movements.insert({
           variant_id: v.id, product_id: v.product_id, delta: line.quantity, quantity_before: v.quantity - line.quantity, quantity_after: v.quantity,
           reason: 'received', note: `PO #${po.number}`, user_id: req.user!.id, ref_type: 'purchase_order', ref_id: id, idempotency_key: lineKey(line.item_id),

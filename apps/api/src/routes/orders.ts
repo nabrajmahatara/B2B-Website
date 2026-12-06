@@ -2,8 +2,9 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { ORDER_STATUSES, ORDER_TRANSITIONS, posOrderSchema, type OrderStatus } from '@platform/shared';
 import { requireRole } from '../auth.js';
-import { transaction, type Order, type Repos } from '../db.js';
+import { repos, transaction, type Order, type Repos } from '../db.js';
 import { AppError, notFound, parse } from '../errors.js';
+import { defineTask } from '../jobs.js';
 
 type PlaceOrder = {
   channel: 'web' | 'pos';
@@ -123,14 +124,14 @@ ordersRouter.get('/:id', async (req, res) => {
   res.json(await loadOrder(req.repos!, String(req.params.id)));
 });
 
-/** Moves an order forward. Cancelled or refunded puts every item back in stock, exactly once. */
-ordersRouter.post('/:id/status', canManage, async (req, res) => {
-  const { status } = parse(z.object({ status: z.enum(ORDER_STATUSES) }), req.body);
-  const r = req.repos!;
-  const id = String(req.params.id);
+/**
+ * Moves an order to a new status, only from a status allowed to reach it. Cancelled or refunded puts every
+ * item back in stock, exactly once: the conditional status update lets only one caller through.
+ */
+export async function setOrderStatus(r: Repos, id: string, status: OrderStatus, userId: string) {
   const from = (Object.keys(ORDER_TRANSITIONS) as OrderStatus[]).filter((s) => ORDER_TRANSITIONS[s].includes(status));
   await transaction(async (tx) => {
-    const order = await r.orders.transition(id, from, status, req.user!.id, tx);
+    const order = await r.orders.transition(id, from, status, userId, tx);
     if (!order) {
       const current = await r.orders.findById(id, tx);
       if (!current) throw notFound('Order');
@@ -143,11 +144,33 @@ ordersRouter.post('/:id/status', canManage, async (req, res) => {
       if (!v) continue; // variant gone: nothing to restock
       await r.movements.insert({
         variant_id: v.id, product_id: v.product_id, delta: item.quantity, quantity_before: v.quantity - item.quantity, quantity_after: v.quantity,
-        reason: 'returned', note: `Order #${order.number} ${status}`, user_id: req.user!.id, ref_type: 'order', ref_id: id,
+        reason: 'returned', note: `Order #${order.number} ${status}`, user_id: userId, ref_type: 'order', ref_id: id,
       }, tx);
     }
     await r.orderItems.voidForOrder(id, tx);
   });
+}
+
+/** Cancels a website order nobody acted on, releasing its stock. A no-op once staff have moved it on. */
+export async function expireOrder(storeId: string, orderId: string) {
+  const r = repos(storeId);
+  const order = await r.orders.findById(orderId);
+  if (order?.status !== 'new') return false;
+  try {
+    await setOrderStatus(r, orderId, 'cancelled', 'system:expiry');
+    return true;
+  } catch (e) {
+    if (e instanceof AppError && e.code === 'INVALID_TRANSITION') return false; // staff moved it at the same moment
+    throw e;
+  }
+}
+defineTask('order_expiry', (d) => expireOrder(d.store_id, d.id).then(() => {}));
+
+ordersRouter.post('/:id/status', canManage, async (req, res) => {
+  const { status } = parse(z.object({ status: z.enum(ORDER_STATUSES) }), req.body);
+  const r = req.repos!;
+  const id = String(req.params.id);
+  await setOrderStatus(r, id, status, req.user!.id);
   req.log.info({ store_id: req.store!.id, order_id: id, status }, 'order status changed');
   res.json(await loadOrder(r, id));
 });

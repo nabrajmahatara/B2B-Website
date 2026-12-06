@@ -4,6 +4,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { connect, disconnect, models, repos } from '../src/db.js';
+import { expireOrder } from '../src/routes/orders.js';
 import { createStore } from '../src/routes/signup.js';
 
 const app = createApp();
@@ -164,6 +165,41 @@ describe('purchasing', () => {
     const po = await orderedPo(variantId, 1);
     await receive(po.id, po.itemId, 1);
     expect((await call('alpha', 'post', `/api/v1/purchase-orders/${po.id}/cancel`, A)).status).toBe(409);
+  });
+});
+
+describe('fixes before phase 3', () => {
+  it('receiving a PO at a new cost moves the cost price, and the next profit report uses it', async () => {
+    const { variantId } = await product(0, 100000, 60000);
+    const supplier = await call('alpha', 'post', '/api/v1/suppliers', A).send({ name: 'Cost Supplier' });
+    const po = await call('alpha', 'post', '/api/v1/purchase-orders', A).send({ supplier_id: supplier.body.id, items: [{ variant_id: variantId, quantity: 5, unit_cost: 70000 }] });
+    await call('alpha', 'post', `/api/v1/purchase-orders/${po.body.id}/order`, A);
+    const rcv = await call('alpha', 'post', `/api/v1/purchase-orders/${po.body.id}/receive`, A).send({ lines: [{ item_id: po.body.items[0].id, quantity: 5 }] });
+    expect(rcv.status).toBe(200);
+    expect((await models.Variant.findOne({ _id: variantId, store_id: storeA }).lean())!.cost_price).toBe(70000);
+    await call('alpha', 'post', '/api/v1/orders', A).send({ items: [{ variant_id: variantId, quantity: 2 }] });
+    const best = await call('alpha', 'get', '/api/v1/reports/best-sellers', A);
+    const row = best.body.items.find((x: { variant_id: string }) => x.variant_id === variantId);
+    expect(row).toMatchObject({ units: 2, revenue: 200000, profit: 60000 }); // 2 x (1000 - 700), not 2 x (1000 - 600)
+  });
+
+  it('an unpaid website order expires: cancelled and restocked once; orders staff moved on are left alone', async () => {
+    const { variantId } = await product(5);
+    const place = async (phone: string) => {
+      const res = await call('alpha', 'post', '/api/v1/storefront/orders').send({ items: [{ variant_id: variantId, quantity: 2 }], customer: { name: 'Hari', phone, address: 'Pokhara 33700' } });
+      expect(res.status).toBe(201);
+      return (await models.Order.findOne({ store_id: storeA, number: res.body.number }).lean())!._id as string;
+    };
+    const abandoned = await place('9800000011');
+    const handled = await place('9800000012');
+    expect(await quantity(variantId)).toBe(1);
+    await call('alpha', 'post', `/api/v1/orders/${handled}/status`, A).send({ status: 'paid' });
+
+    const results = await Promise.all([expireOrder(storeA, abandoned), expireOrder(storeA, abandoned), expireOrder(storeA, handled)]);
+    expect(results.filter(Boolean)).toHaveLength(1); // the duplicate run and the paid order are no-ops
+    expect((await models.Order.findOne({ _id: abandoned, store_id: storeA }).lean())!.status).toBe('cancelled');
+    expect((await models.Order.findOne({ _id: handled, store_id: storeA }).lean())!.status).toBe('paid');
+    expect(await quantity(variantId)).toBe(3);
   });
 });
 
