@@ -200,3 +200,100 @@ export const signupSchema = z.object({
   subdomain: subdomainSchema,
   business_type: z.enum(BUSINESS_TYPES),
 });
+
+// ---------- CSV ----------
+/** RFC 4180 parser: quoted fields, escaped quotes, commas/newlines inside quotes, CRLF or LF. */
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [], field = '', quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') { field += '"'; i++; }
+      else if (c === '"') quoted = false;
+      else field += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ',') { row.push(field); field = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(field); rows.push(row); row = []; field = '';
+    } else field += c;
+  }
+  if (field || row.length) { row.push(field); rows.push(row); }
+  return rows.filter((r) => r.some((f) => f.trim() !== ''));
+}
+/** Leading = + - @ are prefixed with ' so spreadsheet apps don't run them as formulas. */
+export function toCsv(rows: (string | number | boolean | null | undefined)[][]): string {
+  const cell = (v: unknown) => {
+    let s = v == null ? '' : String(v);
+    if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = `'${s}`;
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
+}
+export const PRODUCT_CSV_COLUMNS = [
+  'name', 'category', 'description', 'sku', 'barcode', 'size', 'color', 'cost_price', 'selling_price', 'quantity', 'low_stock_level', 'online', 'image_url',
+] as const;
+
+// ---------- Suppliers & purchasing ----------
+export const supplierInputSchema = z.object({
+  name: text(120, 1),
+  contact_name: text(120).default(''),
+  phone: text(40).default(''),
+  email: z.union([z.literal(''), z.string().trim().toLowerCase().email()]).default(''),
+  notes: text(2000).default(''),
+});
+export const PO_STATUSES = ['draft', 'ordered', 'partially_received', 'received', 'cancelled'] as const;
+export const purchaseOrderInputSchema = z.object({
+  supplier_id: z.string().min(1),
+  notes: text(2000).default(''),
+  items: z.array(z.object({ variant_id: z.string().min(1), quantity: z.number().int().min(1).max(1e6), unit_cost: money })).min(1).max(200),
+});
+export const receiveSchema = z.object({
+  lines: z.array(z.object({ item_id: z.string().min(1), quantity: z.number().int().min(1).max(1e6) })).min(1).max(200),
+});
+
+// ---------- Customers ----------
+export const customerInputSchema = z.object({
+  name: text(120, 1),
+  phone: text(40).default(''),
+  email: z.union([z.literal(''), z.string().trim().toLowerCase().email()]).default(''),
+  date_of_birth: z.union([z.literal(''), z.iso.date()]).default(''),
+  notes: text(2000).default(''),
+});
+
+// ---------- Orders ----------
+export const ORDER_STATUSES = ['new', 'paid', 'packed', 'delivered', 'cancelled', 'refunded'] as const;
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
+/** Forward-only. Cancelled and refunded put the stock back. */
+export const ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
+  new: ['paid', 'cancelled'],
+  paid: ['packed', 'delivered', 'refunded'],
+  packed: ['delivered', 'refunded'],
+  delivered: ['refunded'],
+  cancelled: [],
+  refunded: [],
+};
+export const PAYMENT_METHODS = ['cash', 'card', 'esewa', 'khalti', 'bank_transfer', 'cod'] as const;
+const orderLines = z.array(z.object({ variant_id: z.string().min(1), quantity: z.number().int().min(1).max(1000) })).min(1).max(100);
+export const posOrderSchema = z.object({
+  items: orderLines,
+  customer_id: z.string().optional(),
+  payment_method: z.enum(PAYMENT_METHODS).default('cash'),
+  notes: text(500).default(''),
+});
+export const webOrderSchema = z.object({
+  items: z.array(z.object({ variant_id: z.string().min(1), quantity: z.number().int().min(1).max(20) })).min(1).max(50),
+  customer: z.object({ name: text(120, 1), phone: text(40, 6), email: z.union([z.literal(''), z.string().trim().toLowerCase().email()]).default(''), address: text(300, 5) }),
+  notes: text(500).default(''),
+});
+
+/** The UTC instant of local midnight on `date` (YYYY-MM-DD) in an IANA time zone. */
+export function startOfDayIn(date: string, timeZone: string): Date {
+  const guess = new Date(`${date}T00:00:00Z`);
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }).formatToParts(guess).map((x) => [x.type, Number(x.value)]));
+  const offset = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - guess.getTime();
+  return new Date(guess.getTime() - offset);
+}

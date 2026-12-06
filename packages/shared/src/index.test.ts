@@ -41,3 +41,20 @@ describe('starter themes', () => {
     }
   });
 });
+
+describe('csv', () => {
+  it('round-trips quotes, commas and newlines', async () => {
+    const { parseCsv, toCsv } = await import('./index');
+    const rows = [['name', 'note'], ['Shawl, red', 'say "hi"\nthere'], ['=1+1', '-5']];
+    expect(parseCsv(toCsv(rows))).toEqual([['name', 'note'], ['Shawl, red', 'say "hi"\nthere'], ["'=1+1", '-5']]);
+    expect(parseCsv('a,b\r\n1,2\r\n\r\n')).toEqual([['a', 'b'], ['1', '2']]);
+  });
+});
+
+describe('startOfDayIn', () => {
+  it('handles Kathmandu (+05:45) and UTC', async () => {
+    const { startOfDayIn } = await import('./index');
+    expect(startOfDayIn('2026-12-06', 'Asia/Kathmandu').toISOString()).toBe('2026-12-05T18:15:00.000Z');
+    expect(startOfDayIn('2026-12-06', 'UTC').toISOString()).toBe('2026-12-06T00:00:00.000Z');
+  });
+});
