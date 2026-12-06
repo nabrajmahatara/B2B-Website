@@ -349,7 +349,7 @@ describe('PAN and VAT on membership invoices', () => {
       expect(t.taxable_amount + t.vat_amount).toBe(amount);
       expect(Math.abs(t.vat_amount - t.taxable_amount * 0.13)).toBeLessThanOrEqual(1);
     }
-    expect(taxDetails({ name: 'S', contact: { email: '', phone: '', address: '' } }, 99900)).toMatchObject({ vat_rate: 13, taxable_amount: 88407, vat_amount: 11493 });
+    expect(taxDetails({ name: 'S', contact: { email: '', phone: '', address: '' }, billing: { legal_name: '', pan: '', address: '' } }, 99900)).toMatchObject({ vat_rate: 13, taxable_amount: 88407, vat_amount: 11493 });
   });
 
   it('puts the seller and buyer PAN and the VAT on the invoice, and follows edits until it is paid', async () => {

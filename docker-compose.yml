@@ -12,5 +12,19 @@ services:
   redis:
     image: redis:7-alpine
     ports: ["6379:6379"]
+  # Only for the MongoDB -> MySQL migration and its test: docker compose --profile mysql up -d mysql
+  mysql:
+    image: mysql:8.4
+    profiles: ["mysql"]
+    environment:
+      MYSQL_ROOT_PASSWORD: dev-root-password
+      MYSQL_DATABASE: platform
+    ports: ["3306:3306"]
+    volumes: ["mysql-data:/var/lib/mysql"]
+    healthcheck:
+      test: mysqladmin ping -h 127.0.0.1 -pdev-root-password --silent
+      interval: 5s
+      retries: 30
 volumes:
   mongo-data:
+  mysql-data:
