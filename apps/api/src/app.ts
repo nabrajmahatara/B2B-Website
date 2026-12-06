@@ -3,7 +3,7 @@ import cookieParser from 'cookie-parser';
 import express, { Router } from 'express';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
-import { requireAuth, resolveTenant } from './auth.js';
+import { hideCostFromStaff, requireAuth, resolveTenant } from './auth.js';
 import { enforceStoreStatus } from './billing.js';
 import { cache } from './cache.js';
 import { config } from './config.js';
@@ -60,6 +60,7 @@ export function createApp() {
   tenant.use('/storefront', storefrontRouter);
   tenant.use('/auth', authRouter);
   tenant.use(requireAuth);
+  tenant.use(hideCostFromStaff);
   tenant.use(enforceStoreStatus);
   tenant.use('/store', storeRouter);
   tenant.use('/billing', billingRouter);

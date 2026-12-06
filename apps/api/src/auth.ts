@@ -57,6 +57,21 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
   next();
 };
 
+// Staff sell and view stock: cost and margin figures are for owners and managers only. Stripped from every JSON
+// response in one place, so a new endpoint cannot leak them by forgetting.
+const COST_KEYS = new Set(['cost_price', 'unit_cost', 'stock_value']);
+export const stripCost = (v: unknown): unknown => (Array.isArray(v) ? v.map(stripCost)
+  : v && typeof v === 'object' && !(v instanceof Date)
+    ? Object.fromEntries(Object.entries(v).filter(([k]) => !COST_KEYS.has(k)).map(([k, x]) => [k, stripCost(x)]))
+    : v);
+export const hideCostFromStaff: RequestHandler = (req, res, next) => {
+  if (req.user?.role === 'staff') {
+    const json = res.json.bind(res);
+    res.json = (body) => json(stripCost(body));
+  }
+  next();
+};
+
 export const requireRole = (...roles: Role[]): RequestHandler => (req, _res, next) => {
   if (!roles.includes(req.user!.role)) throw new AppError(403, 'FORBIDDEN', 'Your role does not allow this action');
   next();

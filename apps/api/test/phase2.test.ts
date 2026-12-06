@@ -204,6 +204,29 @@ describe('fixes before phase 3', () => {
   });
 });
 
+describe('staff never see cost', () => {
+  it('product list, detail, POS lookup, orders, overview and the CSV export omit cost for staff only', async () => {
+    const { productId, variantId, sku } = await product(5, 50000, 30000);
+    const sale = await call('alpha', 'post', '/api/v1/orders', staff).send({ items: [{ variant_id: variantId, quantity: 1 }] });
+    const responses = await Promise.all([
+      call('alpha', 'get', '/api/v1/products', staff), call('alpha', 'get', `/api/v1/products/${productId}`, staff),
+      call('alpha', 'get', `/api/v1/variants/lookup?code=${sku}`, staff), call('alpha', 'get', `/api/v1/orders/${sale.body.id}`, staff),
+      call('alpha', 'get', '/api/v1/store/overview', staff),
+    ]);
+    for (const r of responses) {
+      expect(r.status).toBe(200);
+      expect(JSON.stringify(r.body)).not.toMatch(/cost_price|unit_cost|stock_value/);
+    }
+    expect(responses[1].body.variants[0]).toMatchObject({ sku, selling_price: 50000, quantity: 4 }); // the rest is still there
+    const csv = await call('alpha', 'get', '/api/v1/products/export', staff);
+    expect(csv.text.split('\n')[0]).not.toContain('cost_price');
+    expect(csv.text).toContain(sku);
+    // owners still see cost
+    expect((await call('alpha', 'get', `/api/v1/products/${productId}`, A)).body.variants[0].cost_price).toBe(30000);
+    expect((await call('alpha', 'get', '/api/v1/products/export', A)).text.split('\n')[0]).toContain('cost_price');
+  });
+});
+
 describe('reports and jobs', () => {
   it('sales and best sellers count completed sales and exclude refunds', async () => {
     const { variantId } = await product(10, 100000, 60000);

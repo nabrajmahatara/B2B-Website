@@ -74,7 +74,10 @@ productsRouter.get('/export', async (req, res) => {
     p.name, p.category, p.description, v.sku, v.barcode, v.size, v.color, money(v.cost_price), money(v.selling_price),
     v.quantity, v.low_stock_level, p.online ? 'yes' : 'no', p.images[0],
   ]));
-  res.type('text/csv').attachment(`products-${new Date().toISOString().slice(0, 10)}.csv`).send(toCsv([[...PRODUCT_CSV_COLUMNS], ...rows]));
+  // Staff get the same file without the cost column.
+  const keep = PRODUCT_CSV_COLUMNS.map((c) => req.user!.role !== 'staff' || c !== 'cost_price');
+  const csv = [[...PRODUCT_CSV_COLUMNS], ...rows].map((row) => row.filter((_, i) => keep[i]));
+  res.type('text/csv').attachment(`products-${new Date().toISOString().slice(0, 10)}.csv`).send(toCsv(csv));
 });
 
 productsRouter.post('/import', canEdit, express.text({ type: ['text/csv', 'text/plain'], limit: '2mb' }), async (req, res) => {

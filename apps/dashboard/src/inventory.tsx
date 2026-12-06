@@ -9,7 +9,7 @@ import { can, PageTitle, useAuth } from './main';
 
 type Variant = {
   id: string; product_id: string; sku: string; barcode?: string; size?: string; color?: string;
-  cost_price: number; selling_price: number; quantity: number; low_stock_level: number;
+  cost_price?: number; selling_price: number; quantity: number; low_stock_level: number; // cost_price is absent for staff
 };
 type Product = {
   id: string; name: string; description: string; category: string; images: string[]; online: boolean; status: 'active' | 'archived';
@@ -262,7 +262,7 @@ function VariantsPanel({ product, editable }: { product: Product; editable: bool
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
               <div className="min-w-40 flex-1">
                 <p className="font-medium">{variantLabel(v)}</p>
-                <p className="text-xs text-ink/60">SKU {v.sku}{v.barcode && ` · ${v.barcode}`} · {formatMoney(v.selling_price, store.currency)} (cost {formatMoney(v.cost_price, store.currency)})</p>
+                <p className="text-xs text-ink/60">SKU {v.sku}{v.barcode && ` · ${v.barcode}`} · {formatMoney(v.selling_price, store.currency)}{v.cost_price !== undefined && ` (cost ${formatMoney(v.cost_price, store.currency)})`}</p>
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-lg font-semibold tabular-nums">{v.quantity}</span>
@@ -324,7 +324,7 @@ function AdjustForm({ variant, onDone }: { variant: Variant; onDone: () => void 
 function EditVariant({ variant: v, onDone }: { variant: Variant; onDone: () => void }) {
   const [draft, setDraft] = useState<VariantDraft>({
     sku: v.sku, barcode: v.barcode ?? '', size: v.size ?? '', color: v.color ?? '',
-    cost: (v.cost_price / 100).toFixed(2), price: (v.selling_price / 100).toFixed(2), quantity: String(v.quantity), low: String(v.low_stock_level),
+    cost: v.cost_price === undefined ? '' : (v.cost_price / 100).toFixed(2), price: (v.selling_price / 100).toFixed(2), quantity: String(v.quantity), low: String(v.low_stock_level),
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const m = useMutation({

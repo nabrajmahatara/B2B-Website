@@ -122,7 +122,7 @@ export function NewPurchaseOrder() {
   const [notes, setNotes] = useState('');
   const [lines, setLines] = useState<Line[]>([]);
   const [lineError, setLineError] = useState('');
-  const add = (v: FoundVariant) => setLines((ls) => (ls.some((l) => l.variant.id === v.id) ? ls : [...ls, { variant: v, quantity: '1', cost: (v.cost_price / 100).toFixed(2) }]));
+  const add = (v: FoundVariant) => setLines((ls) => (ls.some((l) => l.variant.id === v.id) ? ls : [...ls, { variant: v, quantity: '1', cost: ((v.cost_price ?? 0) / 100).toFixed(2) }]));
   const create = useMutation({
     mutationFn: () => {
       const items = lines.map((l) => ({ variant_id: l.variant.id, quantity: Number(l.quantity), unit_cost: parseMoney(l.cost) }));

@@ -6,7 +6,7 @@ import { Alert, Badge, Button, Card, Field, Input, Select } from '@platform/ui';
 import { api, ApiError, send } from './api';
 import { can, PageTitle, useAuth } from './main';
 
-export type FoundVariant = { id: string; product_id: string; product_name: string; sku: string; barcode?: string; size?: string; color?: string; selling_price: number; cost_price: number; quantity: number };
+export type FoundVariant = { id: string; product_id: string; product_name: string; sku: string; barcode?: string; size?: string; color?: string; selling_price: number; cost_price?: number; quantity: number };
 type OrderItem = { id: string; name: string; sku: string; quantity: number; unit_price: number; line_total: number };
 type Customer = { id: string; name: string; phone?: string; email?: string };
 type Order = {

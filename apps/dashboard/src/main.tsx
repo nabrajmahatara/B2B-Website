@@ -172,7 +172,7 @@ export function PageTitle({ title, children }: { title: string; children?: React
 // ---------- Overview ----------
 function Overview() {
   const { store } = useAuth();
-  const q = useQuery({ queryKey: ['overview'], queryFn: () => api<{ products: number; variants: number; units: number; stock_value: number; low_stock: number }>('/store/overview') });
+  const q = useQuery({ queryKey: ['overview'], queryFn: () => api<{ products: number; variants: number; units: number; stock_value?: number; low_stock: number }>('/store/overview') });
   const trialDays = Math.max(0, Math.ceil((new Date(store.trial_ends_at).getTime() - Date.now()) / 864e5));
   const stat = (label: string, value: ReactNode, to?: string) => (
     <Card className="p-4">
@@ -189,7 +189,7 @@ function Overview() {
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           {stat('Active products', q.data.products, '/products')}
           {stat('Units in stock', q.data.units.toLocaleString())}
-          {stat('Stock value (cost)', formatMoney(q.data.stock_value, store.currency))}
+          {q.data.stock_value !== undefined && stat('Stock value (cost)', formatMoney(q.data.stock_value, store.currency))}
           {stat('Low-stock variants', q.data.low_stock, '/products?low_stock=1')}
         </div>
       )}
