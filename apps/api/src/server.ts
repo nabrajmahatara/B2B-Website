@@ -1,11 +1,16 @@
 import { config } from './config.js';
 import { connect, disconnect } from './db.js';
 import { createApp } from './app.js';
-import { startJobs, stopJobs } from './jobs.js';
+import { backfillSubscriptions, ensurePlans } from './billing.js';
+import { every, startJobs, stopJobs } from './jobs.js';
+import { log } from './log.js';
 
 await connect(config.MONGO_URL);
-startJobs(console);
-const server = createApp().listen(config.PORT, () => console.log(`API listening on :${config.PORT}`));
+await ensurePlans();
+await backfillSubscriptions();
+startJobs();
+await every('billing_sweep', 15 * 60_000);
+const server = createApp().listen(config.PORT, () => log.info(`API listening on :${config.PORT}`));
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
   process.on(sig, () => server.close(async () => { await stopJobs(); await disconnect(); process.exit(0); }));

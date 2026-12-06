@@ -4,19 +4,24 @@ import express, { Router } from 'express';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
 import { requireAuth, resolveTenant } from './auth.js';
+import { enforceStoreStatus } from './billing.js';
 import { cache } from './cache.js';
 import { config } from './config.js';
 import { ping } from './db.js';
 import { errorHandler, routeNotFound } from './errors.js';
+import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
+import { billingRouter } from './routes/billing.js';
 import { customersRouter } from './routes/customers.js';
 import { ordersRouter } from './routes/orders.js';
 import { productsRouter, variantsRouter } from './routes/products.js';
 import { purchaseOrdersRouter, suppliersRouter } from './routes/purchasing.js';
 import { jobsRouter, reportsRouter } from './routes/reports.js';
 import { signupRouter } from './routes/signup.js';
+import { staffRouter } from './routes/staff.js';
 import { storeRouter } from './routes/store.js';
 import { storefrontRouter } from './routes/storefront.js';
+import { supportRouter } from './routes/support.js';
 import { themesRouter } from './routes/themes.js';
 
 export function createApp() {
@@ -43,6 +48,9 @@ export function createApp() {
     res.status(ok ? 200 : 503).json({ ok, mongo: mongo.status === 'fulfilled', redis: redis.status === 'fulfilled' });
   });
 
+  // Platform admin: its own host, path, tokens and cookie. Mounted before the tenant routes.
+  app.use('/api/admin/v1', adminRouter);
+
   // Platform-level routes (root domain): no tenant.
   app.use('/api/v1', signupRouter);
 
@@ -52,7 +60,11 @@ export function createApp() {
   tenant.use('/storefront', storefrontRouter);
   tenant.use('/auth', authRouter);
   tenant.use(requireAuth);
+  tenant.use(enforceStoreStatus);
   tenant.use('/store', storeRouter);
+  tenant.use('/billing', billingRouter);
+  tenant.use('/staff', staffRouter);
+  tenant.use('/support', supportRouter);
   tenant.use('/products', productsRouter);
   tenant.use('/variants', variantsRouter);
   tenant.use('/themes', themesRouter);

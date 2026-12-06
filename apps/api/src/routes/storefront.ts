@@ -80,6 +80,7 @@ storefrontRouter.get('/products/:id', async (req, res) => {
  * online payment per store arrives with the payments work. Orders hold stock until the owner cancels them.
  */
 storefrontRouter.post('/orders', async (req, res) => {
+  if (req.store!.status === 'read_only') throw new AppError(403, 'ORDERS_PAUSED', 'Online orders are paused at this store right now. Please contact the shop.');
   await limit(`checkout:${req.store!.id}:${req.ip}`, 10, 3600); // stops one visitor from holding all the stock
   const input = parse(webOrderSchema, req.body);
   const r = req.repos!;

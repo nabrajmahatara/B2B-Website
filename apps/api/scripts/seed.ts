@@ -1,6 +1,8 @@
 // Sample data: two stores so tenant isolation can be seen by hand. Safe to re-run (existing stores are skipped).
 import { config } from '../src/config.js';
-import { connect, disconnect, repos, stores, transaction } from '../src/db.js';
+import { hash } from '@node-rs/argon2';
+import { backfillSubscriptions, ensurePlans } from '../src/billing.js';
+import { connect, disconnect, plans, platformAdmins, repos, stores, subscriptions, transaction } from '../src/db.js';
 import { createStore } from '../src/routes/signup.js';
 
 const img = (seed: string) => `https://picsum.photos/seed/${seed}/600/600`;
@@ -35,7 +37,17 @@ async function seedStore(subdomain: string, storeName: string, email: string) {
 }
 
 await connect(config.MONGO_URL);
+await ensurePlans();
+await backfillSubscriptions();
 await seedStore('demo', 'Himalayan Threads', 'owner@demo.test');
 await seedStore('second', 'Second Store', 'owner@second.test');
+// The demo store gets the Growth plan so purchasing and reports are visible; "second" stays on Starter.
+const growth = (await plans.all()).find((p) => p.code === 'growth');
+const demo = await stores.bySubdomain('demo');
+if (growth && demo) await subscriptions.update(demo.id, { plan_id: growth.id });
+if (!(await platformAdmins.byEmail('admin@platform.test'))) {
+  await platformAdmins.insert({ email: 'admin@platform.test', name: 'Platform Admin', password_hash: await hash('admin-password-1') });
+}
+console.log(`- platform admin: http://admin.${config.ROOT_DOMAIN}:5175 with admin@platform.test / admin-password-1`);
 await disconnect();
 process.exit(0); // the signup module opens a Redis connection that would keep the process alive

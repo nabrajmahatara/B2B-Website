@@ -4,6 +4,7 @@ import {
   createProductSchema, parseCsv, parseMoney, PRODUCT_CSV_COLUMNS, productInputSchema, stockAdjustmentSchema, toCsv, variantInputSchema,
 } from '@platform/shared';
 import { requireRole } from '../auth.js';
+import { assertWithinLimit } from '../billing.js';
 import { transaction, type Product, type Repos, type Variant } from '../db.js';
 import { defineJob, enqueue } from '../jobs.js';
 import { AppError, notFound, parse } from '../errors.js';
@@ -48,6 +49,7 @@ productsRouter.post('/', canEdit, async (req, res) => {
   const { variants, ...input } = parse(createProductSchema, req.body);
   const r = req.repos!;
   const product = await transaction(async (tx) => {
+    await assertWithinLimit(req.store!.id, 'products', tx); // new products start active
     const p = await r.products.insert(input, tx);
     const vs = await r.variants.insertMany(variants.map((v) => ({ ...v, product_id: p.id })), tx);
     await r.movements.insertMany(vs.filter((v) => v.quantity > 0).map((v) => ({
@@ -132,7 +134,10 @@ defineJob('product_import', async (job, r) => {
           return;
         }
         let productId = productIds.get(p.name) ?? (await r.products.byName(p.name, tx))?.id;
-        if (!productId) productId = (await r.products.insert(p, tx)).id;
+        if (!productId) {
+          await assertWithinLimit(r.products.storeId, 'products', tx);
+          productId = (await r.products.insert(p, tx)).id;
+        }
         productIds.set(p.name, productId);
         const nv = await r.variants.insert({ ...v, product_id: productId, quantity: quantity ?? 0 }, tx);
         if (nv.quantity > 0) await r.movements.insert({
@@ -156,7 +161,14 @@ productsRouter.get('/:id', async (req, res) => {
 
 productsRouter.patch('/:id', canEdit, async (req, res) => {
   const set = parse(productInputSchema.partial().extend({ status: z.enum(['active', 'archived']).optional() }), req.body);
-  if (!(await req.repos!.products.update(String(req.params.id), set))) throw notFound('Product');
+  const id = String(req.params.id);
+  const ok = await transaction(async (tx) => {
+    const current = await req.repos!.products.findById(id, tx);
+    if (!current) return false;
+    if (set.status === 'active' && current.status !== 'active') await assertWithinLimit(req.store!.id, 'products', tx); // un-archiving counts again
+    return !!(await req.repos!.products.update(id, set, tx));
+  });
+  if (!ok) throw notFound('Product');
   res.json(await loadProduct(req.repos!, String(req.params.id)));
 });
 

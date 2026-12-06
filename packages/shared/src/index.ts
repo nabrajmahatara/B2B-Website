@@ -199,6 +199,8 @@ export const signupSchema = z.object({
   password: z.string().min(10, 'Use at least 10 characters').max(200),
   subdomain: subdomainSchema,
   business_type: z.enum(BUSINESS_TYPES),
+  plan_id: z.string().min(1).optional(), // omitted: the cheapest active plan
+  interval: z.enum(['monthly', 'annual']).default('monthly'),
 });
 
 // ---------- CSV ----------
@@ -297,3 +299,44 @@ export function startOfDayIn(date: string, timeZone: string): Date {
   const offset = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - guess.getTime();
   return new Date(guess.getTime() - offset);
 }
+
+// ---------- Plans and billing ----------
+export const FEATURES = ['purchasing', 'reports', 'custom_domain'] as const;
+export type Feature = (typeof FEATURES)[number];
+export const LIMIT_KEYS = ['products', 'staff', 'themes', 'storage_mb'] as const;
+export type LimitKey = (typeof LIMIT_KEYS)[number];
+export const BILLING_INTERVALS = ['monthly', 'annual'] as const;
+export type BillingInterval = (typeof BILLING_INTERVALS)[number];
+const limitValue = z.number().int().min(0).nullable(); // null = unlimited
+export const planInputSchema = z.object({
+  code: z.string().trim().toLowerCase().regex(/^[a-z0-9-]{2,30}$/, 'Lowercase letters, numbers and hyphens'),
+  name: text(60, 1),
+  description: text(300).default(''),
+  monthly_price: z.number().int().min(100, 'At least Rs 1'), // paisa
+  annual_price: z.number().int().min(100, 'At least Rs 1'), // paisa, for the whole year (set lower than 12 x monthly for the discount)
+  limits: z.object({ products: limitValue, staff: limitValue, themes: limitValue, storage_mb: limitValue }),
+  features: z.array(z.enum(FEATURES)).max(FEATURES.length).default([]),
+  status: z.enum(['active', 'archived']).default('active'),
+  sort: z.number().int().min(0).max(1000).default(0),
+});
+export type PlanInput = z.infer<typeof planInputSchema>;
+export type Plan = PlanInput & { id: string; created_at: string; updated_at: string };
+
+/** The same moment `n` months later, clamped to the month's last day (31 Jan + 1 month = 28/29 Feb). */
+export function addMonths(d: Date, n: number): Date {
+  const r = new Date(d);
+  const day = r.getUTCDate();
+  r.setUTCDate(1);
+  r.setUTCMonth(r.getUTCMonth() + n);
+  r.setUTCDate(Math.min(day, new Date(Date.UTC(r.getUTCFullYear(), r.getUTCMonth() + 1, 0)).getUTCDate()));
+  return r;
+}
+export const addInterval = (d: Date, interval: BillingInterval) => addMonths(d, interval === 'annual' ? 12 : 1);
+export const planPrice = (p: Pick<PlanInput, 'monthly_price' | 'annual_price'>, interval: BillingInterval) => (interval === 'annual' ? p.annual_price : p.monthly_price);
+
+export const staffInviteSchema = z.object({
+  name: text(80, 1),
+  email: z.string().trim().toLowerCase().email(),
+  role: z.enum(['manager', 'staff']),
+});
+export const supportRequestSchema = z.object({ subject: text(120, 3), message: text(4000, 10) });

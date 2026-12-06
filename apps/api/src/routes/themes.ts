@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { monthDayIn, resolveLiveTheme, themeInputSchema } from '@platform/shared';
 import { invalidateStore, requireRole } from '../auth.js';
+import { assertWithinLimit } from '../billing.js';
 import { stores, transaction } from '../db.js';
 import { AppError, notFound, parse } from '../errors.js';
 
@@ -20,7 +21,11 @@ themesRouter.get('/', async (req, res) => {
 });
 
 themesRouter.post('/', async (req, res) => {
-  const theme = await req.repos!.themes.insert(parse(themeInputSchema, req.body));
+  const input = parse(themeInputSchema, req.body);
+  const theme = await transaction(async (tx) => {
+    await assertWithinLimit(req.store!.id, 'themes', tx);
+    return req.repos!.themes.insert(input, tx);
+  });
   await invalidateStore(req.store!);
   res.status(201).json(theme);
 });
@@ -39,7 +44,10 @@ themesRouter.post('/:id/duplicate', async (req, res) => {
   const names = new Set(await r.themes.names());
   let name = `${src.name} copy`.slice(0, 55);
   for (let n = 2; names.has(name); n++) name = `${src.name.slice(0, 50)} copy ${n}`;
-  res.status(201).json(await r.themes.insert({ ...withoutMeta(src), name }));
+  res.status(201).json(await transaction(async (tx) => {
+    await assertWithinLimit(req.store!.id, 'themes', tx);
+    return r.themes.insert({ ...withoutMeta(src), name }, tx);
+  }));
 });
 
 themesRouter.post('/:id/activate', async (req, res) => {

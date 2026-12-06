@@ -3,7 +3,7 @@ import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
-import { connect, disconnect, models, repos } from '../src/db.js';
+import { connect, disconnect, models, plans, repos, subscriptions } from '../src/db.js';
 import { expireOrder } from '../src/routes/orders.js';
 import { createStore } from '../src/routes/signup.js';
 
@@ -45,6 +45,7 @@ beforeAll(async () => {
     await createStore({ store_name: `Store ${sub}`, owner_name: 'O', email: `o@${sub}.test`, password: PASSWORD, subdomain: sub, business_type: 'other' });
   }
   storeA = (await models.Store.findOne({ subdomain: 'alpha' }).lean())!._id as string;
+  await subscriptions.update(storeA, { plan_id: (await plans.all()).find((p) => p.code === 'pro')!.id }); // purchasing + no limits
   await repos(storeA).users.insert({ email: 's@alpha.test', name: 'Staff', role: 'staff', password_hash: await hash(PASSWORD) });
   [A, B, staff] = await Promise.all([login('alpha', 'o@alpha.test'), login('beta', 'o@beta.test'), login('alpha', 's@alpha.test')]);
 });

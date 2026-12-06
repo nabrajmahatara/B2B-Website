@@ -164,7 +164,7 @@ export async function expireOrder(storeId: string, orderId: string) {
     throw e;
   }
 }
-defineTask('order_expiry', (d) => expireOrder(d.store_id, d.id).then(() => {}));
+defineTask('order_expiry', (d) => expireOrder(d.store_id!, d.id).then(() => {}));
 
 ordersRouter.post('/:id/status', canManage, async (req, res) => {
   const { status } = parse(z.object({ status: z.enum(ORDER_STATUSES) }), req.body);

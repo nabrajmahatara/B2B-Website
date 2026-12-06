@@ -44,6 +44,9 @@ importers:
       mongoose:
         specifier: ^9.13.2
         version: 9.13.2
+      pino:
+        specifier: ^10.4.0
+        version: 10.4.0
       pino-http:
         specifier: ^11.0.0
         version: 11.0.0

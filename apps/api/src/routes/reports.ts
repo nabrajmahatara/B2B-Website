@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { monthDayIn, startOfDayIn, toCsv } from '@platform/shared';
 import { requireRole } from '../auth.js';
+import { requireFeature } from '../billing.js';
 import { stores, type Repos, type Store } from '../db.js';
 import { AppError, notFound, parse } from '../errors.js';
 import { defineJob, enqueue } from '../jobs.js';
@@ -71,7 +72,7 @@ defineJob('report_export', async (job, r) => {
 });
 
 export const reportsRouter = Router();
-reportsRouter.use(requireRole('owner', 'manager')); // profit and cost figures are not for staff
+reportsRouter.use(requireRole('owner', 'manager'), requireFeature('reports')); // profit and cost figures are not for staff
 
 reportsRouter.get('/summary', async (req, res) => {
   const r = req.repos!;

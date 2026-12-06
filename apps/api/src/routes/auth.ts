@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { hash, verify } from '@node-rs/argon2';
 import { z } from 'zod';
 import { REFRESH_COOKIE, clearSessionCookie, hashToken, limit, requireAuth, signAccess, startSession } from '../auth.js';
-import type { Store, User } from '../db.js';
+import { stores, type Store, type User } from '../db.js';
 import { AppError, parse } from '../errors.js';
 
 export const publicUser = (u: User) => ({ id: u.id, name: u.name, email: u.email, role: u.role });
@@ -28,6 +28,7 @@ authRouter.post('/login', async (req, res) => {
     throw new AppError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect');
   }
   await startSession(r, res, user.id);
+  await stores.touch(req.store!.id);
   req.log.info({ store_id: req.store!.id, user_id: user.id, outcome: 'login_ok' }, 'auth');
   res.json({ access_token: signAccess(user), user: publicUser(user), store: ownStore(req.store!) });
 });
@@ -53,6 +54,18 @@ authRouter.post('/refresh', async (req, res) => {
     throw new AppError(401, 'UNAUTHENTICATED', 'Please log in');
   }
   await startSession(r, res, user.id, session.expires_at);
+  await stores.touch(req.store!.id);
+  res.json({ access_token: signAccess(user), user: publicUser(user), store: ownStore(req.store!) });
+});
+
+/** An invited person sets their password and is logged in. The token works once and expires after 7 days. */
+authRouter.post('/accept-invite', async (req, res) => {
+  const { token, password } = parse(z.object({ token: z.string().min(20).max(200), password: z.string().min(10, 'Use at least 10 characters').max(200) }), req.body);
+  await limit(`invite:ip:${req.ip}`, 20, 900);
+  const user = await req.repos!.users.acceptInvite(hashToken(token), await hash(password));
+  if (!user) throw new AppError(400, 'INVITE_INVALID', 'This invite link is not valid or has expired. Ask the store owner for a new one.');
+  await startSession(req.repos!, res, user.id);
+  req.log.info({ store_id: req.store!.id, user_id: user.id }, 'invite accepted');
   res.json({ access_token: signAccess(user), user: publicUser(user), store: ownStore(req.store!) });
 });
 

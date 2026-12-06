@@ -2,7 +2,7 @@
 // and plain objects with an `id`. Moving to MySQL means re-implementing this file, not the routes.
 import mongoose, { Schema, type ClientSession, type Model } from 'mongoose';
 import { v7 as uuidv7 } from 'uuid';
-import { COLOR_KEYS, EFFECTS, FONTS, ORDER_STATUSES, PAYMENT_METHODS, PO_STATUSES, STOCK_REASONS, type OrderStatus, type ThemeInput } from '@platform/shared';
+import { BILLING_INTERVALS, COLOR_KEYS, EFFECTS, FEATURES, FONTS, ORDER_STATUSES, PAYMENT_METHODS, PO_STATUSES, STOCK_REASONS, type BillingInterval, type OrderStatus, type PlanInput, type ThemeInput } from '@platform/shared';
 
 mongoose.set('runValidators', true);
 mongoose.set('strictQuery', true);
@@ -50,16 +50,25 @@ const storeSchema = new Schema({
   theme_version: { type: Number, default: 0 },
   about: { type: String, default: '' },
   contact: { email: { type: String, default: '' }, phone: { type: String, default: '' }, address: { type: String, default: '' } },
-}, schemaOpts);
+  last_active_at: { type: Date },
+  suspended_by_admin: { type: Boolean, default: false }, // payment alone does not lift an admin suspension
+  status_reason: { type: String, default: '' },
+  status_changed_at: { type: Date },
+  delete_after: { type: Date }, // set when a store is suspended for non-payment or cancelled; data is purged after it
+}, schemaOpts).index({ status: 1, created_at: -1 }).index({ delete_after: 1 }, { partialFilterExpression: { delete_after: { $type: 'date' } } });
 
 const userSchema = tenantScoped(new Schema({
   _id: id,
   email: req(String),
   name: req(String),
-  password_hash: req(String),
+  password_hash: { type: String }, // absent until an invited user sets a password
   role: { type: String, enum: ROLES, required: true },
-  status: { type: String, enum: ['active', 'disabled'], default: 'active' },
-}, schemaOpts)).index({ store_id: 1, email: 1 }, { unique: true });
+  status: { type: String, enum: ['active', 'invited', 'disabled'], default: 'active' },
+  invite_token_hash: { type: String },
+  invite_expires_at: { type: Date },
+}, schemaOpts))
+  .index({ store_id: 1, email: 1 }, { unique: true })
+  .index({ invite_token_hash: 1 }, { unique: true, partialFilterExpression: { invite_token_hash: { $type: 'string' } } });
 
 const sessionSchema = tenantScoped(new Schema({
   _id: id,
@@ -231,6 +240,107 @@ const jobSchema = tenantScoped(new Schema({
   user_id: req(String),
 }, schemaOpts)).index({ store_id: 1, created_at: -1 });
 
+// ---------- Platform-level schemas (billing and platform admin) ----------
+// Membership billing is the platform's own money, kept apart from each store's data: these collections are
+// not tenant-scoped, and their repositories always take the store id explicitly.
+const limitsDef = Object.fromEntries(['products', 'staff', 'themes', 'storage_mb'].map((k) => [k, { type: Number, default: null, min: 0 }]));
+const planSchema = new Schema({
+  _id: id,
+  code: { ...req(String), unique: true },
+  name: req(String),
+  description: { type: String, default: '' },
+  monthly_price: { type: Number, required: true, min: 0 },
+  annual_price: { type: Number, required: true, min: 0 },
+  limits: limitsDef,
+  features: { type: [{ type: String, enum: FEATURES }], default: [] },
+  status: { type: String, enum: ['active', 'archived'], default: 'active' },
+  sort: { type: Number, default: 0 },
+}, schemaOpts);
+
+const subscriptionSchema = new Schema({
+  _id: id,
+  store_id: { ...req(String), unique: true, immutable: true },
+  plan_id: req(String),
+  interval: { type: String, enum: BILLING_INTERVALS, default: 'monthly' },
+  current_period_end: req(Date), // the trial end while trialing
+  past_due_since: { type: Date },
+  cancel_at_period_end: { type: Boolean, default: false },
+}, schemaOpts).index({ current_period_end: 1 }).index({ past_due_since: 1 }, { partialFilterExpression: { past_due_since: { $type: 'date' } } });
+
+const invoiceSchema = new Schema({
+  _id: id,
+  store_id: { ...req(String), immutable: true },
+  number: req(Number),
+  plan_id: req(String),
+  plan_name: req(String),
+  interval: { type: String, enum: BILLING_INTERVALS, required: true },
+  amount: { type: Number, required: true, min: 0 },
+  currency: { type: String, default: 'NPR' },
+  period_start: req(Date),
+  period_end: req(Date),
+  status: { type: String, enum: ['open', 'paid', 'void'], default: 'open' },
+  paid_at: { type: Date },
+  payment_id: { type: String },
+}, schemaOpts)
+  .index({ store_id: 1, created_at: -1 })
+  .index({ store_id: 1, number: 1 }, { unique: true })
+  // One open invoice per store and period: a sweep that runs twice cannot bill twice.
+  .index({ store_id: 1, period_start: 1 }, { unique: true, partialFilterExpression: { status: 'open' } });
+
+export const PAYMENT_PROVIDERS = ['esewa', 'khalti', 'fake'] as const;
+const paymentSchema = new Schema({
+  _id: id,
+  store_id: { ...req(String), immutable: true },
+  invoice_id: req(String),
+  provider: { type: String, enum: PAYMENT_PROVIDERS, required: true },
+  provider_ref: { type: String }, // eSewa transaction_uuid / Khalti pidx
+  amount: { type: Number, required: true, min: 0 },
+  status: { type: String, enum: ['pending', 'paid', 'failed'], default: 'pending' },
+  failure_reason: { type: String },
+  raw: { type: Schema.Types.Mixed }, // the provider's verification response, for disputes
+}, schemaOpts)
+  .index({ store_id: 1, created_at: -1 })
+  .index({ provider: 1, provider_ref: 1 }, { unique: true, partialFilterExpression: { provider_ref: { $type: 'string' } } })
+  .index({ status: 1, created_at: -1 });
+
+const platformAdminSchema = new Schema({
+  _id: id,
+  email: { ...req(String), unique: true },
+  name: req(String),
+  password_hash: req(String),
+  status: { type: String, enum: ['active', 'disabled'], default: 'active' },
+}, schemaOpts);
+
+const adminSessionSchema = new Schema({
+  _id: id,
+  admin_id: req(String),
+  token_hash: { ...req(String), unique: true },
+  expires_at: req(Date),
+  revoked_at: { type: Date, default: null },
+}, schemaOpts).index({ admin_id: 1 }).index({ expires_at: 1 }, { expireAfterSeconds: 0 });
+
+const supportRequestSchema = new Schema({
+  _id: id,
+  store_id: { ...req(String), immutable: true },
+  user_id: req(String),
+  subject: req(String),
+  message: req(String),
+  status: { type: String, enum: ['open', 'closed'], default: 'open' },
+}, schemaOpts).index({ status: 1, created_at: -1 }).index({ store_id: 1, created_at: -1 });
+
+// Starter themes copied into every new store. "{store}" in a text field becomes the store's name.
+const themeTemplateSchema = new Schema({
+  _id: id,
+  name: { ...req(String), unique: true },
+  text: { banner: String, headline: String, subtext: String, button: String },
+  colors: Schema.Types.Mixed,
+  fonts: { heading: { type: String, enum: FONTS }, body: { type: String, enum: FONTS } },
+  radius: Number,
+  effect: { type: String, enum: EFFECTS },
+  schedule: { type: { start: String, end: String }, default: null },
+  sort: { type: Number, default: 0 },
+}, schemaOpts);
+
 export const models = {
   Store: mongoose.model('Store', storeSchema, 'stores'),
   User: mongoose.model('User', userSchema, 'users'),
@@ -247,6 +357,14 @@ export const models = {
   OrderItem: mongoose.model('OrderItem', orderItemSchema, 'order_items'),
   Counter: mongoose.model('Counter', counterSchema, 'counters'),
   Job: mongoose.model('Job', jobSchema, 'jobs'),
+  Plan: mongoose.model('Plan', planSchema, 'plans'),
+  Subscription: mongoose.model('Subscription', subscriptionSchema, 'subscriptions'),
+  Invoice: mongoose.model('Invoice', invoiceSchema, 'invoices'),
+  Payment: mongoose.model('Payment', paymentSchema, 'payments'),
+  PlatformAdmin: mongoose.model('PlatformAdmin', platformAdminSchema, 'platform_admins'),
+  AdminSession: mongoose.model('AdminSession', adminSessionSchema, 'admin_sessions'),
+  SupportRequest: mongoose.model('SupportRequest', supportRequestSchema, 'support_requests'),
+  ThemeTemplate: mongoose.model('ThemeTemplate', themeTemplateSchema, 'theme_templates'),
 };
 
 export async function connect(url: string) {
@@ -267,9 +385,31 @@ export type Store = Stamps & {
   name: string; subdomain: string; business_type: string; status: (typeof STORE_STATUSES)[number]; trial_ends_at: Date;
   timezone: string; currency: string; default_locale: 'en' | 'ne'; theme_mode: 'manual' | 'automatic';
   active_theme_id: string; theme_version: number; about: string; contact: { email: string; phone: string; address: string };
+  last_active_at?: Date; suspended_by_admin: boolean; status_reason: string; status_changed_at?: Date; delete_after?: Date;
 };
+export type StoreStatus = (typeof STORE_STATUSES)[number];
+export type PlanRow = Omit<Stamps, 'id'> & PlanInput & { id: string };
+export type Subscription = Stamps & {
+  store_id: string; plan_id: string; interval: BillingInterval; current_period_end: Date; past_due_since?: Date; cancel_at_period_end: boolean;
+};
+export type Invoice = Stamps & {
+  store_id: string; number: number; plan_id: string; plan_name: string; interval: BillingInterval; amount: number; currency: string;
+  period_start: Date; period_end: Date; status: 'open' | 'paid' | 'void'; paid_at?: Date; payment_id?: string;
+};
+export type PaymentProviderId = (typeof PAYMENT_PROVIDERS)[number];
+export type Payment = Stamps & {
+  store_id: string; invoice_id: string; provider: PaymentProviderId; provider_ref?: string; amount: number;
+  status: 'pending' | 'paid' | 'failed'; failure_reason?: string; raw?: unknown;
+};
+export type PlatformAdmin = Stamps & { email: string; name: string; password_hash: string; status: 'active' | 'disabled' };
+export type AdminSession = Stamps & { admin_id: string; token_hash: string; expires_at: Date; revoked_at: Date | null };
+export type SupportRequest = Stamps & { store_id: string; user_id: string; subject: string; message: string; status: 'open' | 'closed' };
+export type ThemeTemplate = Stamps & ThemeInput & { sort: number };
 export type Role = (typeof ROLES)[number];
-export type User = Stamps & { store_id: string; email: string; name: string; password_hash: string; role: Role; status: 'active' | 'disabled' };
+export type User = Stamps & {
+  store_id: string; email: string; name: string; password_hash?: string; role: Role; status: 'active' | 'invited' | 'disabled';
+  invite_token_hash?: string; invite_expires_at?: Date;
+};
 export type Session = Stamps & { store_id: string; user_id: string; token_hash: string; expires_at: Date; revoked_at: Date | null };
 export type Product = Stamps & { store_id: string; name: string; description: string; category: string; images: string[]; online: boolean; status: 'active' | 'archived' };
 export type Variant = Stamps & {
@@ -343,6 +483,17 @@ class TenantRepo<T> {
 
 class UserRepo extends TenantRepo<User> {
   byEmail(email: string) { return this.findOne({ email }); }
+  all() { return this.findMany({}, { sort: { created_at: 1 } }); }
+  /** Staff accounts that count against the plan: everyone but the owner who is not disabled. */
+  countStaff(tx?: Tx) { return this.m.countDocuments(this.s({ role: { $ne: 'owner' }, status: { $ne: 'disabled' } })).session(tx ?? null); }
+  /** Claims a live invite once: the token is cleared in the same update that sets the password. */
+  async acceptInvite(tokenHash: string, passwordHash: string) {
+    return out<User>(await this.m.findOneAndUpdate(
+      this.s({ invite_token_hash: tokenHash, status: 'invited', invite_expires_at: { $gt: new Date() } }),
+      { $set: { password_hash: passwordHash, status: 'active' }, $unset: { invite_token_hash: 1, invite_expires_at: 1 } },
+      { returnDocument: 'after' },
+    ).lean());
+  }
 }
 
 class SessionRepo extends TenantRepo<Session> {
@@ -358,6 +509,7 @@ class SessionRepo extends TenantRepo<Session> {
 }
 
 class ProductRepo extends TenantRepo<Product> {
+  countActive(tx?: Tx) { return this.m.countDocuments(this.s({ status: 'active' })).session(tx ?? null); }
   async list(f: { search?: string; category?: string; status?: string; online?: boolean; ids?: string[] }, page: Page) {
     const filter: Record<string, unknown> = {};
     if (f.status) filter.status = f.status;
@@ -432,6 +584,7 @@ class MovementRepo extends TenantRepo<StockMovement> {
 class ThemeRepo extends TenantRepo<ThemeRow> {
   all() { return this.findMany({}, { sort: { created_at: 1 } }); }
   names() { return this.findMany({}, { sort: { created_at: 1 } }).then((t) => t.map((x) => x.name)); }
+  countAll(tx?: Tx) { return this.m.countDocuments(this.s({})).session(tx ?? null); }
   async insertMany(docs: (ThemeInput & { id?: string })[], tx?: Tx) {
     await this.m.insertMany(docs.map(({ id: _id, ...d }) => ({ ...d, ...(_id ? { _id } : {}), store_id: this.storeId })), { session: tx });
   }
@@ -455,6 +608,157 @@ export const stores = {
    */
   lockForThemeDelete: async (id: string, themeId: string, tx: Tx) =>
     (await models.Store.updateOne({ _id: id, active_theme_id: { $ne: themeId } }, { $inc: { theme_version: 1 } }, { session: tx })).modifiedCount === 1,
+  /**
+   * Writes the store row inside a transaction so two concurrent creates that check the same plan limit
+   * write-conflict: one retries and then sees the other's row in its count.
+   */
+  lockForLimit: async (id: string, tx: Tx) => { await models.Store.updateOne({ _id: id }, { $inc: { theme_version: 0 }, $set: { updated_at: new Date() } }, { session: tx }); },
+  /** Status change only from one of `from`, so concurrent sweeps or admin clicks apply it once. Returns the updated store or null. */
+  setStatus: async (id: string, from: readonly StoreStatus[], set: Partial<Store> & { status: StoreStatus }, tx?: Tx) => {
+    const entries = Object.entries({ ...set, status_changed_at: new Date() });
+    const $set = Object.fromEntries(entries.filter(([, v]) => v !== undefined));
+    const $unset = Object.fromEntries(entries.filter(([, v]) => v === undefined).map(([k]) => [k, 1]));
+    return out<Store>(await models.Store.findOneAndUpdate({ _id: id, status: { $in: from } }, { $set, ...(Object.keys($unset).length && { $unset }) }, { returnDocument: 'after', session: tx }).lean());
+  },
+  touch: (id: string) => models.Store.updateOne({ _id: id }, { $set: { last_active_at: new Date() } }, { timestamps: false }),
+  list: async (f: { status?: string; search?: string }, page: Page) => {
+    const filter: Record<string, unknown> = {};
+    if (f.status) filter.status = f.status;
+    if (f.search) filter.$or = [{ name: { $regex: escapeRegex(f.search), $options: 'i' } }, { subdomain: { $regex: '^' + escapeRegex(f.search.toLowerCase()) } }];
+    const [items, total] = await Promise.all([
+      models.Store.find(filter).sort({ created_at: -1 }).skip((page.page - 1) * page.limit).limit(page.limit).lean(),
+      models.Store.countDocuments(filter),
+    ]);
+    return { items: items.map((d: Doc) => out<Store>(d)), total };
+  },
+  countByStatus: async () => Object.fromEntries((await models.Store.aggregate([{ $group: { _id: '$status', n: { $sum: 1 } } }])).map((r: Doc) => [r._id, r.n])) as Record<string, number>,
+  createdBetween: (from: Date, to: Date) => models.Store.countDocuments({ created_at: { $gte: from, $lt: to } }),
+  cancelledSince: (from: Date) => models.Store.countDocuments({ status: 'cancelled', status_changed_at: { $gte: from } }),
+  byIds: async (ids: string[]) => (await models.Store.find({ _id: { $in: ids } }).select('name subdomain status').lean()).map((d: Doc) => out<Pick<Store, 'id' | 'name' | 'subdomain' | 'status'>>(d)),
+  withoutSubscription: async () => (await models.Store.aggregate([
+    { $lookup: { from: 'subscriptions', localField: '_id', foreignField: 'store_id', as: 'sub' } }, // one-time migration helper
+    { $match: { sub: { $size: 0 } } }, { $project: { _id: 1 } },
+  ])).map((d: Doc) => d._id as string),
+  dueForPurge: async (now: Date, limit: number) => (await models.Store.find({ delete_after: { $lte: now } }).limit(limit).lean()).map((d: Doc) => out<Store>(d)),
+};
+
+/**
+ * Deletes every row a store owns, then the store. Only the retention sweep calls this. Invoices and payments are
+ * the platform's own accounting records and are kept.
+ */
+export async function purgeStore(storeId: string) {
+  const keep = new Set<unknown>([models.Store, models.Invoice, models.Payment]);
+  for (const m of Object.values(models)) {
+    if (m.schema.path('store_id') && !keep.has(m)) await (m as Model<Doc>).deleteMany({ store_id: storeId });
+  }
+  await models.Store.deleteOne({ _id: storeId });
+}
+
+// ---------- Platform-level repositories ----------
+const toPlan = (d: Doc) => out<PlanRow>(d);
+export const plans = {
+  all: async (onlyActive = false) => (await models.Plan.find(onlyActive ? { status: 'active' } : {}).sort({ sort: 1, monthly_price: 1 }).lean()).map(toPlan),
+  byId: async (id: string, tx?: Tx) => toPlan(await models.Plan.findById(id).session(tx ?? null).lean()),
+  insert: async (doc: PlanInput) => toPlan(await models.Plan.create(doc)),
+  update: async (id: string, set: Partial<PlanInput>) => toPlan(await models.Plan.findOneAndUpdate({ _id: id }, { $set: set }, { returnDocument: 'after' }).lean()),
+  count: () => models.Plan.countDocuments(),
+};
+
+export const subscriptions = {
+  forStore: async (storeId: string, tx?: Tx) => out<Subscription>(await models.Subscription.findOne({ store_id: storeId }).session(tx ?? null).lean()),
+  insert: async (doc: Partial<Subscription>, tx?: Tx) => out<Subscription>((await models.Subscription.create([doc], { session: tx }))[0]),
+  update: async (storeId: string, set: Partial<Subscription>, tx?: Tx) => {
+    const entries = Object.entries(set);
+    const $set = Object.fromEntries(entries.filter(([, v]) => v !== undefined));
+    const $unset = Object.fromEntries(entries.filter(([, v]) => v === undefined).map(([k]) => [k, 1]));
+    return out<Subscription>(await models.Subscription.findOneAndUpdate({ store_id: storeId }, { $set, ...(Object.keys($unset).length && { $unset }) }, { returnDocument: 'after', session: tx }).lean());
+  },
+  /** Subscriptions not yet past due whose period ends in [from, to), soonest first. */
+  endingBetween: async (from: Date, to: Date, limit: number) => (await models.Subscription.find({
+    current_period_end: { $gte: from, $lt: to }, past_due_since: { $exists: false },
+  }).sort({ current_period_end: 1 }).limit(limit).lean()).map((d: Doc) => out<Subscription>(d)),
+  pastDueBefore: async (before: Date, limit: number) => (await models.Subscription.find({ past_due_since: { $lte: before } }).limit(limit).lean()).map((d: Doc) => out<Subscription>(d)),
+  countByPlan: async (planId: string) => models.Subscription.countDocuments({ plan_id: planId }),
+  /** Monthly recurring revenue from stores that are paying (active), in paisa. */
+  mrr: async () => {
+    const paying = await models.Store.find({ status: 'active' }).select('_id').lean();
+    const [r] = await models.Subscription.aggregate([
+      { $match: { store_id: { $in: paying.map((s: Doc) => s._id) } } },
+      { $lookup: { from: 'plans', localField: 'plan_id', foreignField: '_id', as: 'plan' } }, // shortcut: one small lookup; plans is tiny
+      { $unwind: '$plan' },
+      { $group: { _id: null, mrr: { $sum: { $cond: [{ $eq: ['$interval', 'annual'] }, { $divide: ['$plan.annual_price', 12] }, '$plan.monthly_price'] } } } },
+    ]);
+    return Math.round(r?.mrr ?? 0);
+  },
+};
+
+export const invoices = {
+  forStore: async (storeId: string, limit = 50) => (await models.Invoice.find({ store_id: storeId }).sort({ created_at: -1 }).limit(limit).lean()).map((d: Doc) => out<Invoice>(d)),
+  byId: async (storeId: string, id: string, tx?: Tx) => out<Invoice>(await models.Invoice.findOne({ _id: id, store_id: storeId }).session(tx ?? null).lean()),
+  openForStore: async (storeId: string, tx?: Tx) => (await models.Invoice.find({ store_id: storeId, status: 'open' }).sort({ period_start: 1 }).session(tx ?? null).lean()).map((d: Doc) => out<Invoice>(d)),
+  insert: async (doc: Partial<Invoice>, tx?: Tx) => out<Invoice>((await models.Invoice.create([doc], { session: tx }))[0]),
+  /** open -> paid, once. */
+  markPaid: async (storeId: string, id: string, paymentId: string, tx: Tx) => out<Invoice>(await models.Invoice.findOneAndUpdate(
+    { _id: id, store_id: storeId, status: 'open' }, { $set: { status: 'paid', paid_at: new Date(), payment_id: paymentId } }, { returnDocument: 'after', session: tx },
+  ).lean()),
+  paidSince: async (from: Date) => {
+    const [r] = await models.Invoice.aggregate([{ $match: { status: 'paid', paid_at: { $gte: from } } }, { $group: { _id: null, total: { $sum: '$amount' }, n: { $sum: 1 } } }]);
+    return { total: r?.total ?? 0, count: r?.n ?? 0 };
+  },
+  voidOpen: (storeId: string, tx?: Tx) => models.Invoice.updateMany({ store_id: storeId, status: 'open' }, { $set: { status: 'void' } }, { session: tx }),
+};
+
+export const payments = {
+  byId: async (storeId: string, id: string) => out<Payment>(await models.Payment.findOne({ _id: id, store_id: storeId }).lean()),
+  forStore: async (storeId: string, limit = 50) => (await models.Payment.find({ store_id: storeId }).select('-raw').sort({ created_at: -1 }).limit(limit).lean()).map((d: Doc) => out<Payment>(d)),
+  insert: async (doc: Partial<Payment>) => out<Payment>(await models.Payment.create(doc)),
+  setRef: (id: string, ref: string) => models.Payment.updateOne({ _id: id, status: 'pending' }, { $set: { provider_ref: ref } }),
+  /** pending -> paid|failed, once: a duplicate callback or a concurrent reconcile finds nothing to change. */
+  settle: async (id: string, status: 'paid' | 'failed', extra: { raw?: unknown; failure_reason?: string }, tx?: Tx) => out<Payment>(await models.Payment.findOneAndUpdate(
+    { _id: id, status: 'pending' }, { $set: { status, ...extra } }, { returnDocument: 'after', session: tx },
+  ).lean()),
+  pendingBetween: async (from: Date, to: Date, limit: number) => (await models.Payment.find({ status: 'pending', created_at: { $gte: from, $lt: to } }).limit(limit).lean()).map((d: Doc) => out<Payment>(d)),
+  recentFailed: async (since: Date, limit: number) => (await models.Payment.find({ status: 'failed', created_at: { $gte: since } }).select('-raw').sort({ created_at: -1 }).limit(limit).lean()).map((d: Doc) => out<Payment>(d)),
+};
+
+export const platformAdmins = {
+  byEmail: async (email: string) => out<PlatformAdmin>(await models.PlatformAdmin.findOne({ email }).lean()),
+  byId: async (id: string) => out<PlatformAdmin>(await models.PlatformAdmin.findById(id).lean()),
+  insert: async (doc: Partial<PlatformAdmin>) => out<PlatformAdmin>(await models.PlatformAdmin.create(doc)),
+  setPassword: (email: string, passwordHash: string) => models.PlatformAdmin.updateOne({ email }, { $set: { password_hash: passwordHash, status: 'active' } }),
+};
+
+export const adminSessions = {
+  insert: (doc: Partial<AdminSession>) => models.AdminSession.create(doc),
+  consume: async (tokenHash: string) => out<AdminSession>(await models.AdminSession.findOneAndUpdate(
+    { token_hash: tokenHash, revoked_at: null, expires_at: { $gt: new Date() } }, { $set: { revoked_at: new Date() } }, { returnDocument: 'before' },
+  ).lean()),
+  byHash: async (tokenHash: string) => out<AdminSession>(await models.AdminSession.findOne({ token_hash: tokenHash }).lean()),
+  revokeAll: (adminId: string) => models.AdminSession.updateMany({ admin_id: adminId, revoked_at: null }, { $set: { revoked_at: new Date() } }),
+};
+
+export const supportRequests = {
+  insert: async (doc: Partial<SupportRequest>) => out<SupportRequest>(await models.SupportRequest.create(doc)),
+  forStore: async (storeId: string) => (await models.SupportRequest.find({ store_id: storeId }).sort({ created_at: -1 }).limit(50).lean()).map((d: Doc) => out<SupportRequest>(d)),
+  list: async (status: 'open' | 'closed' | undefined, page: Page) => {
+    const filter: Record<string, unknown> = status ? { status } : {};
+    const [items, total] = await Promise.all([
+      models.SupportRequest.find(filter).sort({ created_at: -1 }).skip((page.page - 1) * page.limit).limit(page.limit).lean(),
+      models.SupportRequest.countDocuments(filter),
+    ]);
+    return { items: items.map((d: Doc) => out<SupportRequest>(d)), total };
+  },
+  setStatus: async (id: string, status: 'open' | 'closed') => out<SupportRequest>(await models.SupportRequest.findOneAndUpdate({ _id: id }, { $set: { status } }, { returnDocument: 'after' }).lean()),
+  countOpen: () => models.SupportRequest.countDocuments({ status: 'open' }),
+};
+
+export const themeTemplates = {
+  all: async () => (await models.ThemeTemplate.find().sort({ sort: 1, created_at: 1 }).lean()).map((d: Doc) => out<ThemeTemplate>(d)),
+  count: () => models.ThemeTemplate.countDocuments(),
+  insertMany: (docs: (ThemeInput & { sort: number })[]) => models.ThemeTemplate.insertMany(docs),
+  insert: async (doc: ThemeInput & { sort?: number }) => out<ThemeTemplate>(await models.ThemeTemplate.create(doc)),
+  update: async (id: string, set: Partial<ThemeInput>) => out<ThemeTemplate>(await models.ThemeTemplate.findOneAndUpdate({ _id: id }, { $set: set }, { returnDocument: 'after' }).lean()),
+  delete: async (id: string) => (await models.ThemeTemplate.deleteOne({ _id: id })).deletedCount === 1,
 };
 
 class SupplierRepo extends TenantRepo<Supplier> {

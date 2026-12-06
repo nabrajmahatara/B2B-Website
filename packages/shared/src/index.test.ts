@@ -58,3 +58,13 @@ describe('startOfDayIn', () => {
     expect(startOfDayIn('2026-12-06', 'UTC').toISOString()).toBe('2026-12-06T00:00:00.000Z');
   });
 });
+
+describe('billing periods', () => {
+  it('adds months and clamps to the end of shorter months', async () => {
+    const { addMonths, addInterval } = await import('./index');
+    expect(addMonths(new Date('2026-01-31T10:00:00Z'), 1).toISOString()).toBe('2026-02-28T10:00:00.000Z');
+    expect(addMonths(new Date('2028-01-31T10:00:00Z'), 1).toISOString()).toBe('2028-02-29T10:00:00.000Z');
+    expect(addMonths(new Date('2026-11-15T00:00:00Z'), 2).toISOString()).toBe('2027-01-15T00:00:00.000Z');
+    expect(addInterval(new Date('2026-03-01T00:00:00Z'), 'annual').toISOString()).toBe('2027-03-01T00:00:00.000Z');
+  });
+});

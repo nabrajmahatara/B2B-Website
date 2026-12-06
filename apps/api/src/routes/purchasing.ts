@@ -2,12 +2,13 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { purchaseOrderInputSchema, receiveSchema, supplierInputSchema } from '@platform/shared';
 import { requireRole } from '../auth.js';
+import { requireFeature } from '../billing.js';
 import { transaction, type Repos } from '../db.js';
 import { AppError, notFound, parse } from '../errors.js';
 
 // ---------- Suppliers ----------
 export const suppliersRouter = Router();
-suppliersRouter.use(requireRole('owner', 'manager'));
+suppliersRouter.use(requireRole('owner', 'manager'), requireFeature('purchasing'));
 
 suppliersRouter.get('/', async (req, res) => {
   res.json({ items: await req.repos!.suppliers.all() });
@@ -23,7 +24,7 @@ suppliersRouter.patch('/:id', async (req, res) => {
 
 // ---------- Purchase orders ----------
 export const purchaseOrdersRouter = Router();
-purchaseOrdersRouter.use(requireRole('owner', 'manager'));
+purchaseOrdersRouter.use(requireRole('owner', 'manager'), requireFeature('purchasing'));
 
 async function loadPo(r: Repos, id: string) {
   const po = await r.purchaseOrders.findById(id);
