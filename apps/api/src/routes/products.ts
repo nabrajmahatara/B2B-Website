@@ -1,8 +1,11 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import { z } from 'zod';
-import { createProductSchema, productInputSchema, stockAdjustmentSchema, variantInputSchema } from '@platform/shared';
+import {
+  createProductSchema, parseCsv, parseMoney, PRODUCT_CSV_COLUMNS, productInputSchema, stockAdjustmentSchema, toCsv, variantInputSchema,
+} from '@platform/shared';
 import { requireRole } from '../auth.js';
 import { transaction, type Product, type Repos, type Variant } from '../db.js';
+import { defineJob, enqueue } from '../jobs.js';
 import { AppError, notFound, parse } from '../errors.js';
 
 const canEdit = requireRole('owner', 'manager'); // staff can view stock only
@@ -55,6 +58,98 @@ productsRouter.post('/', canEdit, async (req, res) => {
   res.status(201).json(await loadProduct(r, product.id));
 });
 
+// ---------- CSV export / import ----------
+const money = (minor: number) => (minor / 100).toFixed(2);
+
+productsRouter.get('/export', async (req, res) => {
+  const r = req.repos!;
+  // shortcut: builds the whole file in memory; fine for thousands of products, stream or use a job beyond that.
+  const { items } = await r.products.list({}, { page: 1, limit: 10000 });
+  const variants = await r.variants.forProducts(items.map((p) => p.id));
+  const byProduct = new Map<string, Variant[]>();
+  for (const v of variants) byProduct.set(v.product_id, [...(byProduct.get(v.product_id) ?? []), v]);
+  const rows = items.flatMap((p) => (byProduct.get(p.id) ?? []).map((v) => [
+    p.name, p.category, p.description, v.sku, v.barcode, v.size, v.color, money(v.cost_price), money(v.selling_price),
+    v.quantity, v.low_stock_level, p.online ? 'yes' : 'no', p.images[0],
+  ]));
+  res.type('text/csv').attachment(`products-${new Date().toISOString().slice(0, 10)}.csv`).send(toCsv([[...PRODUCT_CSV_COLUMNS], ...rows]));
+});
+
+productsRouter.post('/import', canEdit, express.text({ type: ['text/csv', 'text/plain'], limit: '2mb' }), async (req, res) => {
+  if (typeof req.body !== 'string' || !req.body.trim()) throw new AppError(400, 'EMPTY_FILE', 'Send the CSV file as the request body (Content-Type: text/csv)');
+  const header = parseCsv(req.body.split(/\r?\n/, 1)[0])[0]?.map((h) => h.trim().toLowerCase()) ?? [];
+  const missing = ['name', 'sku', 'selling_price'].filter((c) => !header.includes(c));
+  if (missing.length) throw new AppError(400, 'BAD_CSV_HEADER', `Missing column(s): ${missing.join(', ')}`);
+  const job = await enqueue(req.repos!, 'product_import', req.user!.id, {}, req.body);
+  res.status(202).json({ id: job.id, status: job.status });
+});
+
+const yes = (s: string) => !/^(no|n|false|0|hidden)$/i.test(s);
+const intOr = (s: string, fallback: number | null) => (s === '' ? fallback : /^\d+$/.test(s) ? Number(s) : NaN);
+
+/**
+ * One row per variant, matched by SKU: existing SKUs are updated (a different quantity becomes a recount),
+ * new SKUs are added to the product with that name (created if needed). Bad rows are skipped and reported;
+ * each row commits on its own, so re-running the same file is safe.
+ */
+defineJob('product_import', async (job, r) => {
+  const [header, ...rows] = parseCsv(job.input ?? '');
+  const cols = header.map((h) => h.trim().toLowerCase());
+  if (rows.length > 5000) throw new Error('Too many rows (max 5000 per file)');
+  const errors: { row: number; message: string }[] = [];
+  let created = 0, updated = 0;
+  const productIds = new Map<string, string>();
+
+  for (const [i, raw] of rows.entries()) {
+    const row = Object.fromEntries(cols.map((c, j) => [c, (raw[j] ?? '').trim()])) as Record<string, string>;
+    const rowNo = i + 2; // 1-based, after the header
+    try {
+      const cost = parseMoney(row.cost_price || '0'), price = parseMoney(row.selling_price ?? '');
+      const quantity = intOr(row.quantity ?? '', null), low = intOr(row.low_stock_level ?? '', 5);
+      if (price === null) throw new Error('selling_price must be an amount like 250 or 99.50');
+      if (cost === null) throw new Error('cost_price must be an amount like 250 or 99.50');
+      if (Number.isNaN(quantity) || Number.isNaN(low)) throw new Error('quantity and low_stock_level must be whole numbers');
+      const v = variantInputSchema.parse({
+        sku: row.sku, barcode: row.barcode || undefined, size: row.size || undefined, color: row.color || undefined,
+        cost_price: cost, selling_price: price, low_stock_level: low,
+      });
+      const p = productInputSchema.parse({
+        name: row.name, category: row.category ?? '', description: row.description ?? '', online: yes(row.online ?? ''),
+        images: row.image_url ? [row.image_url] : [],
+      });
+      await transaction(async (tx) => {
+        const existing = await r.variants.bySku(v.sku, tx);
+        if (existing) {
+          await r.variants.update(existing.id, v, tx);
+          if (quantity !== null && quantity !== existing.quantity) {
+            await r.variants.setQuantity(existing.id, quantity, tx);
+            await r.movements.insert({
+              variant_id: existing.id, product_id: existing.product_id, delta: quantity - existing.quantity, quantity_before: existing.quantity,
+              quantity_after: quantity, reason: 'recount', note: 'CSV import', user_id: job.user_id, ref_type: 'import', ref_id: job.id,
+            }, tx);
+          }
+          updated++;
+          return;
+        }
+        let productId = productIds.get(p.name) ?? (await r.products.byName(p.name, tx))?.id;
+        if (!productId) productId = (await r.products.insert(p, tx)).id;
+        productIds.set(p.name, productId);
+        const nv = await r.variants.insert({ ...v, product_id: productId, quantity: quantity ?? 0 }, tx);
+        if (nv.quantity > 0) await r.movements.insert({
+          variant_id: nv.id, product_id: productId, delta: nv.quantity, quantity_before: 0, quantity_after: nv.quantity,
+          reason: 'initial', note: 'CSV import', user_id: job.user_id, ref_type: 'import', ref_id: job.id,
+        }, tx);
+        created++;
+      });
+    } catch (e) {
+      const msg = (e as { issues?: { path: PropertyKey[]; message: string }[] }).issues?.map((x) => `${x.path.join('.')}: ${x.message}`).join('; ')
+        ?? ((e as { code?: number }).code === 11000 ? 'barcode already used by another variant' : (e as Error).message);
+      errors.push({ row: rowNo, message: msg });
+    }
+  }
+  return { summary: { created, updated, failed: errors.length, errors: errors.slice(0, 200) } };
+});
+
 productsRouter.get('/:id', async (req, res) => {
   res.json(await loadProduct(req.repos!, String(req.params.id)));
 });
@@ -79,6 +174,30 @@ productsRouter.post('/:id/variants', canEdit, async (req, res) => {
 });
 
 export const variantsRouter = Router();
+
+const withProductName = async (r: Repos, vs: Variant[]) => {
+  const names = new Map((await r.products.list({ ids: [...new Set(vs.map((v) => v.product_id))] }, { page: 1, limit: 100 })).items.map((p) => [p.id, p]));
+  return vs.filter((v) => names.get(v.product_id)?.status === 'active').map((v) => ({ ...v, product_name: names.get(v.product_id)!.name }));
+};
+
+/** POS scanner: exact barcode or SKU. */
+variantsRouter.get('/lookup', async (req, res) => {
+  const { code } = parse(z.object({ code: z.string().trim().min(1).max(64) }), req.query);
+  const v = await req.repos!.variants.byCode(code);
+  const [found] = v ? await withProductName(req.repos!, [v]) : [];
+  if (!found) throw notFound('Item');
+  res.json(found);
+});
+
+/** Type-ahead for POS and purchase orders: SKU prefix or product name. */
+variantsRouter.get('/search', async (req, res) => {
+  const { q } = parse(z.object({ q: z.string().trim().min(1).max(100) }), req.query);
+  const r = req.repos!;
+  const [bySku, products] = await Promise.all([r.variants.searchBySku(q, 10), r.products.list({ search: q, status: 'active' }, { page: 1, limit: 10 })]);
+  const byName = await r.variants.forProducts(products.items.map((p) => p.id));
+  const unique = [...new Map([...bySku, ...byName].map((v) => [v.id, v])).values()].slice(0, 20);
+  res.json({ items: await withProductName(r, unique) });
+});
 
 variantsRouter.patch('/:id', canEdit, async (req, res) => {
   // Quantity is deliberately not editable here: it only changes through adjustments, which leave a movement record.

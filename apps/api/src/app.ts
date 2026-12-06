@@ -9,7 +9,11 @@ import { config } from './config.js';
 import { ping } from './db.js';
 import { errorHandler, routeNotFound } from './errors.js';
 import { authRouter } from './routes/auth.js';
+import { customersRouter } from './routes/customers.js';
+import { ordersRouter } from './routes/orders.js';
 import { productsRouter, variantsRouter } from './routes/products.js';
+import { purchaseOrdersRouter, suppliersRouter } from './routes/purchasing.js';
+import { jobsRouter, reportsRouter } from './routes/reports.js';
 import { signupRouter } from './routes/signup.js';
 import { storeRouter } from './routes/store.js';
 import { storefrontRouter } from './routes/storefront.js';
@@ -52,6 +56,12 @@ export function createApp() {
   tenant.use('/products', productsRouter);
   tenant.use('/variants', variantsRouter);
   tenant.use('/themes', themesRouter);
+  tenant.use('/suppliers', suppliersRouter);
+  tenant.use('/purchase-orders', purchaseOrdersRouter);
+  tenant.use('/orders', ordersRouter);
+  tenant.use('/customers', customersRouter);
+  tenant.use('/reports', reportsRouter);
+  tenant.use('/jobs', jobsRouter);
   app.use('/api/v1', tenant);
 
   app.use(routeNotFound);

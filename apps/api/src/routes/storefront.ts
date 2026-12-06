@@ -1,10 +1,11 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { monthDayIn, resolveLiveTheme } from '@platform/shared';
-import { themeCacheKey } from '../auth.js';
+import { monthDayIn, resolveLiveTheme, webOrderSchema } from '@platform/shared';
+import { limit, themeCacheKey } from '../auth.js';
 import { cache } from '../cache.js';
 import type { Product, Repos, Store, Variant } from '../db.js';
 import { AppError, notFound, parse } from '../errors.js';
+import { placeOrder } from './orders.js';
 
 const THEME_TTL = 60; // automatic theme switches show up within a minute of midnight; saves invalidate at once
 
@@ -70,4 +71,24 @@ storefrontRouter.get('/products/:id', async (req, res) => {
   const p = await r.products.findById(req.params.id);
   if (!p || !p.online || p.status !== 'active') throw notFound('Product');
   res.json(withVariants([p], await r.variants.forProducts([p.id]))[0]);
+});
+
+/**
+ * Website checkout. Prices come from the database, never the client. Payment is cash on delivery for now;
+ * online payment per store arrives with the payments work. Orders hold stock until the owner cancels them.
+ */
+storefrontRouter.post('/orders', async (req, res) => {
+  await limit(`checkout:${req.store!.id}:${req.ip}`, 10, 3600); // stops one visitor from holding all the stock
+  const input = parse(webOrderSchema, req.body);
+  const r = req.repos!;
+  const order = await placeOrder(r, {
+    channel: 'web', status: 'new', items: input.items, contact: input.customer, notes: input.notes, payment_method: 'cod', onlineOnly: true,
+    idempotency_key: parse(z.string().max(100).optional(), req.get('idempotency-key')),
+  });
+  const items = await r.orderItems.forOrders([order.id]);
+  req.log.info({ store_id: req.store!.id, order_id: order.id, total: order.total }, 'web order');
+  res.status(201).json({
+    number: order.number, total: order.total, status: order.status,
+    items: items.map((i) => ({ name: i.name, quantity: i.quantity, unit_price: i.unit_price, line_total: i.line_total })),
+  });
 });
