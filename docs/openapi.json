@@ -5476,6 +5476,66 @@
         }
       }
     },
+    "/api/v1/storefront/account/wishlist/{productId}": {
+      "put": {
+        "tags": [
+          "storefront"
+        ],
+        "security": [
+          {},
+          {
+            "customerCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "storefront"
+        ],
+        "security": [
+          {},
+          {
+            "customerCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/storefront/account/forgot-password": {
       "post": {
         "tags": [

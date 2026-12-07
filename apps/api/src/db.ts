@@ -218,6 +218,7 @@ const customerSchema = tenantScoped(new Schema({
   reset_token_hash: { type: String, select: false },
   reset_expires_at: { type: Date },
   birthday_used_year: { type: Number }, // the birthday code works once a year
+  wishlist: { type: [String], default: undefined }, // product ids the customer saved on the website, at most WISHLIST_MAX
 }, schemaOpts))
   .index({ store_id: 1, phone: 1 }, { unique: true, partialFilterExpression: { phone: { $type: 'string' } } })
   .index({ store_id: 1, email: 1 }, { unique: true, partialFilterExpression: { email: { $type: 'string' } } })
@@ -554,7 +555,7 @@ export type PurchaseOrderItem = Stamps & {
 };
 export type Customer = Stamps & {
   store_id: string; name: string; phone?: string; email?: string; date_of_birth?: string; notes: string;
-  password_hash?: string; reset_token_hash?: string; reset_expires_at?: Date; birthday_used_year?: number;
+  password_hash?: string; reset_token_hash?: string; reset_expires_at?: Date; birthday_used_year?: number; wishlist?: string[];
 };
 export type Order = Stamps & {
   store_id: string; number: number; channel: 'web' | 'pos'; status: OrderStatus; customer_id?: string;
@@ -1009,6 +1010,14 @@ class CustomerRepo extends TenantRepo<Customer> {
   /** Uses this year's birthday code; false if it was already used. */
   async claimBirthday(id: string, year: number, tx?: Tx) {
     return (await this.m.updateOne(this.s({ _id: id, birthday_used_year: { $ne: year } }), { $set: { birthday_used_year: year } }, { session: tx })).modifiedCount === 1;
+  }
+  /** Saves a product to the wishlist; false when the list is full (saving one already there is fine). */
+  async addToWishlist(id: string, productId: string, max: number) {
+    const r = await this.m.updateOne(this.s({ _id: id, $or: [{ wishlist: productId }, { [`wishlist.${max - 1}`]: { $exists: false } }] }), { $addToSet: { wishlist: productId } });
+    return r.matchedCount === 1;
+  }
+  removeFromWishlist(id: string, productId: string) {
+    return this.m.updateOne(this.s({ _id: id }), { $pull: { wishlist: productId } });
   }
   /** A cancelled birthday order gives the code back. */
   releaseBirthday(id: string, tx?: Tx) {

@@ -254,6 +254,7 @@ Indexes: KEY store_id_purchase_order_id_0 (store_id, purchase_order_id)
 | `reset_token_hash` | `reset_token_hash` | VARCHAR(255) | yes |
 | `reset_expires_at` | `reset_expires_at` | DATETIME(3) | yes |
 | `birthday_used_year` | `birthday_used_year` | BIGINT | yes |
+| `wishlist` | `wishlist` | JSON | yes |
 | `created_at` | `created_at` | DATETIME(3) | yes |
 | `updated_at` | `updated_at` | DATETIME(3) | yes |
 | `store_id` | `store_id` | VARCHAR(64) | no |

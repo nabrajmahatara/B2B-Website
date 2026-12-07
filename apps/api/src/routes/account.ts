@@ -1,4 +1,4 @@
-// Website customer accounts: sign up, log in, past orders, and the birthday offer.
+// Website customer accounts: sign up, log in, past orders, wishlist, and the birthday offer.
 // Separate from staff login: an opaque session cookie scoped to the storefront API, never a staff token.
 import { randomBytes } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
@@ -16,6 +16,8 @@ const COOKIE_PATH = '/api/v1/storefront';
 const RESET_TTL_MS = 24 * 3600e3;
 /** A new account waits this long for its birthday code, so a made-up birthday on a fresh account gets nothing. */
 export const BIRTHDAY_MIN_ACCOUNT_DAYS = 30;
+/** One page of the storefront product list, so the whole wishlist loads in one request. */
+export const WISHLIST_MAX = 48;
 const dummyHash = hash('not-a-real-password-' + Math.random());
 
 async function startSession(req: Request, res: Response, customerId: string) {
@@ -119,7 +121,30 @@ accountRouter.get('/', async (req, res) => {
     customer: publicCustomer(c),
     birthday: birthday && { offer: birthday.offer },
     orders: items.map((o) => ({ id: o.id, number: o.number, created_at: o.created_at, status: o.status, total: o.total, channel: o.channel })),
+    wishlist: c.wishlist ?? [], // product ids; the products come from GET /storefront/products?ids=
   });
+});
+
+async function loggedIn(req: Request) {
+  const c = await currentCustomer(req);
+  if (!c) throw new AppError(401, 'NOT_LOGGED_IN', 'Log in to use your wishlist');
+  return c;
+}
+
+accountRouter.put('/wishlist/:productId', async (req, res) => {
+  const c = await loggedIn(req);
+  const p = await req.repos!.products.findById(String(req.params.productId));
+  if (!p || !p.online || p.status !== 'active') throw new AppError(404, 'NOT_FOUND', 'Product not found');
+  if (!(await req.repos!.customers.addToWishlist(c.id, p.id, WISHLIST_MAX))) {
+    throw new AppError(409, 'WISHLIST_FULL', `Your wishlist holds up to ${WISHLIST_MAX} products. Remove one to save this.`);
+  }
+  res.status(204).end();
+});
+
+accountRouter.delete('/wishlist/:productId', async (req, res) => {
+  const c = await loggedIn(req);
+  await req.repos!.customers.removeFromWishlist(c.id, String(req.params.productId));
+  res.status(204).end();
 });
 
 /** Always 204, so the answer never reveals whether an email has an account here. */

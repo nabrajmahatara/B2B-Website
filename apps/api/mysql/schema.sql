@@ -241,6 +241,7 @@ CREATE TABLE IF NOT EXISTS `customers` (
   `reset_token_hash` VARCHAR(255) NULL,
   `reset_expires_at` DATETIME(3) NULL,
   `birthday_used_year` BIGINT NULL,
+  `wishlist` JSON NULL,
   `created_at` DATETIME(3) NULL,
   `updated_at` DATETIME(3) NULL,
   `store_id` VARCHAR(64) NOT NULL,

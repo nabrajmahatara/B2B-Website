@@ -59,12 +59,13 @@ const listQuery = z.object({
   category: z.string().trim().max(80).optional(),
   page: z.coerce.number().int().min(1).max(1000).default(1),
   limit: z.coerce.number().int().min(1).max(48).default(24),
+  ids: z.string().max(2000).optional(), // comma-separated product ids, for the customer's wishlist
 });
 
 storefrontRouter.get('/products', async (req, res) => {
   const q = parse(listQuery, req.query);
   const r = req.repos!;
-  const { items, total } = await r.products.list({ search: q.search, category: q.category, online: true, status: 'active' }, q);
+  const { items, total } = await r.products.list({ search: q.search, category: q.category, online: true, status: 'active', ids: q.ids?.split(',').slice(0, 48) }, q);
   const variants = await r.variants.forProducts(items.map((p) => p.id));
   res.json({ items: withVariants(items, variants), total, page: q.page, limit: q.limit });
 });

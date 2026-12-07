@@ -4,7 +4,7 @@ import { Link, Navigate, NavLink, Route, Routes, useParams, useSearchParams } fr
 import { formatMoney, googleFontsHref, themeToCssVars, type ThemeInput } from '@platform/shared';
 import { ThemeEffect } from '@platform/ui';
 import { api, ApiError } from './api';
-import { AccountPage, BirthdayBanner, ForgotPage, LoginPage, ResetPage, SignupPage, useAccount } from './account';
+import { AccountPage, BirthdayBanner, ForgotPage, LoginPage, ResetPage, SignupPage, useAccount, WishlistButton } from './account';
 import { CartPage, PaymentReturn } from './checkout';
 import { Menu, parseSpecs, ProductList, SpecTable } from './layouts';
 import { button, Ctx, dict, link, optionLabel, Picture, useCart, useStore, wrap, type Locale, type ProductPage, type PublicProduct, type PublicVariant, type StoreInfo } from './shop';
@@ -306,6 +306,7 @@ function ProductDetail() {
             </div>
           )}
           {added && <p role="status" className="mt-3 text-sm">{t.added}. <Link to="/cart" className="font-medium underline">{t.viewCart}</Link></p>}
+          <WishlistButton productId={p.id} />
           <p className="mt-6 border-l-2 border-t-accent pl-3 text-sm leading-relaxed text-t-soft">{t.howPay.replace('?', ':')} {pays}.</p>
           {text && <p className="mt-8 max-w-prose whitespace-pre-line leading-relaxed">{text}</p>}
           <SpecTable specs={specs} />

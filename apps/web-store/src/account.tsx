@@ -1,16 +1,17 @@
-// Customer accounts: log in, sign up, password reset, My account, and the birthday greeting.
+// Customer accounts: log in, sign up, password reset, My account, wishlist, and the birthday greeting.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { formatMoney } from '@platform/shared';
 import { ThemeEffect } from '@platform/ui';
 import { api, ApiError } from './api';
-import { button, link, useStore, wrap } from './shop';
+import { button, link, Picture, useStore, wrap, type PublicProduct } from './shop';
 
 export type Account = {
   customer: { name: string; email: string; date_of_birth: string };
   birthday: { offer: { code: string; percent: number } | null } | null;
   orders: { id: string; number: number; created_at: string; status: string; total: number; channel: 'web' | 'pos' }[];
+  wishlist: string[];
 };
 
 /** The logged-in customer, or undefined (the API answers 204 when nobody is logged in). */
@@ -138,7 +139,7 @@ export function AccountPage() {
   const logout = useMutation({ mutationFn: () => api('/storefront/account/logout', { method: 'POST' }), onSuccess: () => qc.setQueryData(['account'], undefined) });
   if (q.isPending) return <Page title={t.myAccount}><p className="mt-4 text-t-soft">{t.loading}</p></Page>;
   if (!q.data) return <Navigate to="/account/login" replace />;
-  const { customer, orders } = q.data;
+  const { customer, orders, wishlist } = q.data;
   return (
     <div className={`${wrap} max-w-2xl pt-12`}>
       <h1 className="font-t-heading text-4xl font-bold">{customer.name}</h1>
@@ -156,11 +157,77 @@ export function AccountPage() {
           ))}
         </ul>
       ) : <p className="mt-4 text-t-soft">{t.noOrders}</p>}
+      <Wishlist ids={wishlist} />
       <button type="button" onClick={() => logout.mutate()} disabled={logout.isPending} className={`${link} mt-10`}>{t.logOut}</button>
     </div>
   );
 }
 type T = ReturnType<typeof useStore>['t'];
+
+/** Saves or removes a product for the logged-in customer; logged out, it leads to login. */
+function useWishlist(productId: string) {
+  const qc = useQueryClient();
+  const account = useAccount();
+  const saved = !!account.data?.wishlist.includes(productId);
+  const m = useMutation({
+    mutationFn: (save: boolean) => api(`/storefront/account/wishlist/${productId}`, { method: save ? 'PUT' : 'DELETE' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['account'] }),
+  });
+  return { account, saved, m };
+}
+
+/** The heart on a product page. */
+export function WishlistButton({ productId }: { productId: string }) {
+  const { t } = useStore();
+  const { account, saved, m } = useWishlist(productId);
+  if (account.isPending) return null;
+  if (!account.data) return <Link to="/account/login" className={`${link} mt-4 inline-block`}>♡ {t.logInToSave}</Link>;
+  return (
+    <div className="mt-4">
+      <button type="button" aria-pressed={saved} onClick={() => m.mutate(!saved)} disabled={m.isPending}
+        className="inline-flex items-center gap-2 text-[15px] font-medium disabled:opacity-60">
+        <span aria-hidden="true" className={`text-xl leading-none ${saved ? 'text-t-accent' : ''}`}>{saved ? '♥' : '♡'}</span>
+        {saved ? t.savedWish : t.saveWish}
+      </button>
+      <Problem error={m.error} />
+    </div>
+  );
+}
+
+function WishlistRow({ p }: { p: PublicProduct }) {
+  const { t, store } = useStore();
+  const { m } = useWishlist(p.id);
+  return (
+    <li className="flex items-center gap-4 py-3">
+      <Link to={`/products/${p.id}`} className="size-16 shrink-0 overflow-hidden rounded-t bg-t-card"><Picture src={p.images[0]} name={p.name} /></Link>
+      <div className="min-w-0 flex-1">
+        <Link to={`/products/${p.id}`} className="font-medium hover:underline">{p.name}</Link>
+        <p className="text-sm tabular-nums text-t-soft">{formatMoney(p.price_from, store.currency)}{!p.in_stock && ` · ${t.outOfStock}`}</p>
+      </div>
+      <button type="button" onClick={() => m.mutate(false)} disabled={m.isPending} className={link}>{t.remove}</button>
+    </li>
+  );
+}
+
+/** My account's saved products. Products taken off the website simply drop out of the list. */
+function Wishlist({ ids }: { ids: string[] }) {
+  const { t } = useStore();
+  const q = useQuery({
+    queryKey: ['wishlist', ids],
+    queryFn: () => api<{ items: PublicProduct[] }>(`/storefront/products?limit=48&ids=${ids.map(encodeURIComponent).join(',')}`),
+    enabled: ids.length > 0,
+  });
+  // Newest saved first; the product list returns them in its own order.
+  const items = [...(q.data?.items ?? [])].sort((a, b) => ids.indexOf(b.id) - ids.indexOf(a.id));
+  return (
+    <>
+      <h2 className="mt-10 font-t-heading text-2xl font-bold">{t.wishlist}</h2>
+      {ids.length && (q.isPending || items.length) ? (
+        <ul className="mt-4 divide-y divide-t-border border-y border-t-border">{items.map((p) => <WishlistRow key={p.id} p={p} />)}</ul>
+      ) : <p className="mt-4 text-t-soft">{t.emptyWishlist}</p>}
+    </>
+  );
+}
 
 /** Only the logged-in customer sees this, only on their birthday: a greeting, the store's code if it gives one, and a short burst of confetti once a day. */
 export function BirthdayBanner() {
