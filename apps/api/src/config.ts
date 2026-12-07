@@ -15,8 +15,10 @@ const schema = z.object({
   STORE_JWT_SECRET: z.string().min(32, 'STORE_JWT_SECRET must be at least 32 characters'),
   TRUST_PROXY: z.coerce.number().default(0),
   LOG_LEVEL: z.string().default('info'),
-  // Website orders still 'new' after this long are cancelled and their stock released.
+  // Unpaid website orders are cancelled and their stock released after this long: eSewa/Khalti after ORDER_EXPIRY_MINUTES,
+  // bank transfer after BANK_TRANSFER_EXPIRY_HOURS. Cash-on-delivery orders never expire.
   ORDER_EXPIRY_MINUTES: z.coerce.number().int().min(1).max(10080).default(60),
+  BANK_TRANSFER_EXPIRY_HOURS: z.coerce.number().int().min(1).max(720).default(48),
 
   // Platform admin: its own realm, so a store token can never be replayed against the admin API.
   PLATFORM_JWT_SECRET: z.string().min(32, 'PLATFORM_JWT_SECRET must be at least 32 characters'),

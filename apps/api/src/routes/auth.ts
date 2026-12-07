@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import { hash, verify } from '@node-rs/argon2';
 import { z } from 'zod';
+import { defaultOrderTypes, layoutFor } from '@platform/shared';
 import { audit } from '../audit.js';
 import { REFRESH_COOKIE, clearSessionCookie, hashToken, limit, requireAuth, signAccess, startSession } from '../auth.js';
 import { config } from '../config.js';
@@ -14,6 +15,8 @@ export const publicUser = (u: User) => ({ id: u.id, name: u.name, email: u.email
 export const ownStore = (s: Store) => ({
   id: s.id, name: s.name, subdomain: s.subdomain, status: s.status, trial_ends_at: s.trial_ends_at, currency: s.currency,
   timezone: s.timezone, default_locale: s.default_locale, about: s.about, contact: s.contact,
+  business_type: s.business_type, storefront_layout: s.storefront_layout ?? null, layout: layoutFor(s),
+  order_types: s.order_types ?? defaultOrderTypes(s.business_type),
 });
 
 // Verified against when the email is unknown, so response time does not reveal which emails exist.

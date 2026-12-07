@@ -194,7 +194,28 @@ export const stockAdjustmentSchema = z.discriminatedUnion('type', [
 ]);
 
 // ---------- Signup ----------
-export const BUSINESS_TYPES = ['clothing', 'grocery', 'electronics', 'beauty', 'books', 'hardware', 'gifts', 'other'] as const;
+export const BUSINESS_TYPES = ['clothing', 'grocery', 'electronics', 'beauty', 'books', 'hardware', 'gifts', 'cafe', 'other'] as const;
+export type BusinessType = (typeof BUSINESS_TYPES)[number];
+
+/**
+ * How the storefront lays out products. Separate from the theme (colours, fonts): the theme is the look, the layout is
+ * how people shop. gallery: photo-led, option chips (clothing). shelf: dense quick-add list (grocery). catalogue: rows
+ * with details and a spec table (electronics, books). menu: one page of sections with notes per item (cafe).
+ */
+export const STOREFRONT_LAYOUTS = ['gallery', 'shelf', 'catalogue', 'menu'] as const;
+export type StorefrontLayout = (typeof STOREFRONT_LAYOUTS)[number];
+const LAYOUT_FOR: Record<BusinessType, StorefrontLayout> = {
+  clothing: 'gallery', beauty: 'gallery', gifts: 'gallery', other: 'gallery',
+  grocery: 'shelf', hardware: 'shelf', electronics: 'catalogue', books: 'catalogue', cafe: 'menu',
+};
+/** The store's chosen layout, or the one that suits its business type. */
+export const layoutFor = (s: { business_type: string; storefront_layout?: string | null }): StorefrontLayout =>
+  (STOREFRONT_LAYOUTS as readonly string[]).includes(s.storefront_layout ?? '') ? s.storefront_layout as StorefrontLayout : LAYOUT_FOR[s.business_type as BusinessType] ?? 'gallery';
+
+/** How a website order reaches the customer. Each store offers one or more. */
+export const ORDER_TYPES = ['delivery', 'takeaway', 'dine_in'] as const;
+export type OrderType = (typeof ORDER_TYPES)[number];
+export const defaultOrderTypes = (businessType: string): OrderType[] => (businessType === 'cafe' ? ['takeaway'] : ['delivery']);
 export const signupSchema = z.object({
   store_name: text(80, 2),
   owner_name: text(80, 1),
@@ -268,10 +289,12 @@ export const customerInputSchema = z.object({
 });
 
 // ---------- Orders ----------
-export const ORDER_STATUSES = ['new', 'paid', 'packed', 'delivered', 'cancelled', 'refunded'] as const;
+// pending_payment: an online or bank-transfer order holding stock until its payment is confirmed. Cash on delivery starts at new.
+export const ORDER_STATUSES = ['pending_payment', 'new', 'paid', 'packed', 'delivered', 'cancelled', 'refunded'] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 /** Forward-only. Cancelled and refunded put the stock back. */
 export const ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
+  pending_payment: ['paid', 'cancelled'],
   new: ['paid', 'cancelled'],
   paid: ['packed', 'delivered', 'refunded'],
   packed: ['delivered', 'refunded'],
@@ -287,11 +310,32 @@ export const posOrderSchema = z.object({
   payment_method: z.enum(PAYMENT_METHODS).default('cash'),
   notes: text(500).default(''),
 });
+/** How a customer can pay on the website. Online ones are confirmed with the gateway; bank transfer by staff. */
+export const CHECKOUT_METHODS = ['cod', 'esewa', 'khalti', 'bank_transfer'] as const;
+export type CheckoutMethod = (typeof CHECKOUT_METHODS)[number];
 export const webOrderSchema = z.object({
-  items: z.array(z.object({ variant_id: z.string().min(1), quantity: z.number().int().min(1).max(20) })).min(1).max(50),
-  customer: z.object({ name: text(120, 1), phone: text(40, 6), email: z.union([z.literal(''), z.string().trim().toLowerCase().email()]).default(''), address: text(300, 5) }),
+  items: z.array(z.object({ variant_id: z.string().min(1), quantity: z.number().int().min(1).max(20), note: text(140).default('') })).min(1).max(50),
+  customer: z.object({ name: text(120, 1), phone: text(40, 6), email: z.union([z.literal(''), z.string().trim().toLowerCase().email()]).default(''), address: text(300).default('') }),
+  order_type: z.enum(ORDER_TYPES).default('delivery'),
+  table: text(20).default(''),
+  payment_method: z.enum(CHECKOUT_METHODS).default('cod'),
+  bank_reference: text(80).default(''),
   notes: text(500).default(''),
+}).superRefine((o, ctx) => {
+  if (o.order_type === 'delivery' && o.customer.address.length < 5) ctx.addIssue({ code: 'custom', path: ['customer', 'address'], message: 'Enter the delivery address' });
+  if (o.order_type === 'dine_in' && !o.table) ctx.addIssue({ code: 'custom', path: ['table'], message: 'Enter your table number' });
 });
+
+// What a store offers at checkout. Secrets are write-only: the API stores them encrypted and never returns them.
+export const checkoutSettingsSchema = z.object({
+  cod: z.boolean(),
+  esewa: z.object({ enabled: z.boolean(), product_code: text(60), secret_key: text(200).optional() }), // secret omitted = keep the saved one
+  khalti: z.object({ enabled: z.boolean(), secret_key: text(200).optional() }),
+  bank: z.object({ enabled: z.boolean(), bank_name: text(80), account_name: text(120), account_number: text(40), note: text(300).default('') }),
+}).superRefine((c, ctx) => {
+  if (c.bank.enabled && (!c.bank.bank_name || !c.bank.account_name || !c.bank.account_number)) ctx.addIssue({ code: 'custom', path: ['bank', 'account_number'], message: 'Enter the bank, account name and account number' });
+});
+export type CheckoutSettingsInput = z.infer<typeof checkoutSettingsSchema>;
 
 /** The UTC instant of local midnight on `date` (YYYY-MM-DD) in an IANA time zone. */
 export function startOfDayIn(date: string, timeZone: string): Date {

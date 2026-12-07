@@ -36,6 +36,19 @@ Every collection becomes a table with the same name. `_id` becomes `id`. Nested 
 | `billing.pan` | `billing_pan` | VARCHAR(255) | yes |
 | `billing.address` | `billing_address` | TEXT | yes |
 | `storage_bytes` | `storage_bytes` | BIGINT | yes |
+| `storefront_layout` | `storefront_layout` | VARCHAR(32) | yes |
+| `order_types` | `order_types` | JSON | yes |
+| `checkout.cod` | `checkout_cod` | TINYINT(1) | yes |
+| `checkout.esewa.enabled` | `checkout_esewa_enabled` | TINYINT(1) | yes |
+| `checkout.esewa.product_code` | `checkout_esewa_product_code` | VARCHAR(255) | yes |
+| `checkout.esewa.secret_enc` | `checkout_esewa_secret_enc` | VARCHAR(255) | yes |
+| `checkout.khalti.enabled` | `checkout_khalti_enabled` | TINYINT(1) | yes |
+| `checkout.khalti.secret_enc` | `checkout_khalti_secret_enc` | VARCHAR(255) | yes |
+| `checkout.bank.enabled` | `checkout_bank_enabled` | TINYINT(1) | yes |
+| `checkout.bank.bank_name` | `checkout_bank_bank_name` | VARCHAR(255) | yes |
+| `checkout.bank.account_name` | `checkout_bank_account_name` | VARCHAR(255) | yes |
+| `checkout.bank.account_number` | `checkout_bank_account_number` | VARCHAR(255) | yes |
+| `checkout.bank.note` | `checkout_bank_note` | VARCHAR(255) | yes |
 | `created_at` | `created_at` | DATETIME(3) | yes |
 | `updated_at` | `updated_at` | DATETIME(3) | yes |
 
@@ -254,6 +267,10 @@ Indexes: UNIQUE KEY store_id_phone_0 (store_id, phone); UNIQUE KEY store_id_emai
 | `contact.email` | `contact_email` | VARCHAR(255) | yes |
 | `contact.address` | `contact_address` | TEXT | yes |
 | `payment_method` | `payment_method` | VARCHAR(32) | no |
+| `order_type` | `order_type` | VARCHAR(32) | yes |
+| `table` | `table` | VARCHAR(255) | yes |
+| `payment_ref` | `payment_ref` | VARCHAR(255) | yes |
+| `bank_reference` | `bank_reference` | VARCHAR(255) | yes |
 | `total` | `total` | BIGINT | no |
 | `notes` | `notes` | TEXT | yes |
 | `created_by` | `created_by` | VARCHAR(64) | yes |
@@ -279,6 +296,7 @@ Indexes: UNIQUE KEY store_id_number_0 (store_id, number); KEY store_id_status_cr
 | `unit_price` | `unit_price` | BIGINT | no |
 | `unit_cost` | `unit_cost` | BIGINT | no |
 | `line_total` | `line_total` | BIGINT | no |
+| `note` | `note` | VARCHAR(255) | yes |
 | `voided` | `voided` | TINYINT(1) | yes |
 | `created_at` | `created_at` | DATETIME(3) | yes |
 | `updated_at` | `updated_at` | DATETIME(3) | yes |

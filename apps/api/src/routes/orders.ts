@@ -1,17 +1,19 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { ORDER_STATUSES, ORDER_TRANSITIONS, posOrderSchema, type OrderStatus } from '@platform/shared';
+import { ORDER_STATUSES, ORDER_TRANSITIONS, posOrderSchema, type OrderStatus, type OrderType } from '@platform/shared';
 import { requireRole } from '../auth.js';
 import { repos, transaction, type Order, type Repos } from '../db.js';
 import { AppError, notFound, parse } from '../errors.js';
-import { defineTask } from '../jobs.js';
 
 type PlaceOrder = {
   channel: 'web' | 'pos';
   status: OrderStatus;
-  items: { variant_id: string; quantity: number }[];
+  items: { variant_id: string; quantity: number; note?: string }[];
   payment_method: string;
   notes: string;
+  order_type?: OrderType;
+  table?: string;
+  bank_reference?: string;
   customer_id?: string;
   contact?: { name: string; phone: string; email: string; address: string };
   user_id?: string;
@@ -29,7 +31,11 @@ export async function placeOrder(r: Repos, o: PlaceOrder): Promise<Order> {
     if (prior) return prior;
   }
   const qty = new Map<string, number>();
-  for (const l of o.items) qty.set(l.variant_id, (qty.get(l.variant_id) ?? 0) + l.quantity);
+  const notes = new Map<string, string>(); // one line per variant: notes of repeated lines are joined
+  for (const l of o.items) {
+    qty.set(l.variant_id, (qty.get(l.variant_id) ?? 0) + l.quantity);
+    if (l.note) notes.set(l.variant_id, [notes.get(l.variant_id), l.note].filter(Boolean).join('; ').slice(0, 300));
+  }
 
   // Quick refusal when stock is already short, without opening a transaction that would compete with real sales.
   // Not the real check: the decrement inside the transaction is, so this can only refuse early, never oversell.
@@ -76,12 +82,14 @@ export async function placeOrder(r: Repos, o: PlaceOrder): Promise<Order> {
 
       const order = await r.orders.insert({
         number, channel: o.channel, status: o.status, customer_id: customerId, contact: o.contact, payment_method: o.payment_method,
+        order_type: o.order_type, table: o.table || undefined, bank_reference: o.bank_reference || undefined,
         total: lines.reduce((s, l) => s + l.n * l.v.selling_price, 0), notes: o.notes, created_by: o.user_id,
         idempotency_key: o.idempotency_key, history: [{ status: o.status, at: new Date(), user_id: o.user_id }],
       }, tx);
       await r.orderItems.insertMany(lines.map((l) => ({
         order_id: order.id, variant_id: l.v.id, product_id: l.v.product_id, name: l.name, sku: l.v.sku,
         quantity: l.n, unit_price: l.v.selling_price, unit_cost: l.v.cost_price, line_total: l.n * l.v.selling_price,
+        note: notes.get(l.v.id), voided: o.status === 'pending_payment', // unpaid: not a sale until the payment is confirmed
       })), tx);
       await r.movements.insertMany(lines.map((l) => ({
         variant_id: l.v.id, product_id: l.v.product_id, delta: -l.n, quantity_before: l.after.quantity + l.n, quantity_after: l.after.quantity,
@@ -149,6 +157,7 @@ export async function setOrderStatus(r: Repos, id: string, status: OrderStatus, 
       if (!current) throw notFound('Order');
       throw new AppError(409, 'INVALID_TRANSITION', `A ${current.status} order cannot be marked ${status}`);
     }
+    if (status === 'paid') await r.orderItems.unvoidForOrder(id, tx); // a pending_payment order's items now count as sales
     if (status !== 'cancelled' && status !== 'refunded') return;
     const items = await r.orderItems.forOrders([id], tx);
     for (const item of items) {
@@ -162,24 +171,6 @@ export async function setOrderStatus(r: Repos, id: string, status: OrderStatus, 
     await r.orderItems.voidForOrder(id, tx);
   });
 }
-
-/**
- * Cancels an unpaid online-payment order nobody completed, releasing its stock. A no-op once staff have moved it on,
- * and always for cash on delivery: COD orders wait for staff. Schedule 'order_expiry' only from an online-payment checkout.
- */
-export async function expireOrder(storeId: string, orderId: string) {
-  const r = repos(storeId);
-  const order = await r.orders.findById(orderId);
-  if (order?.status !== 'new' || order.payment_method === 'cod') return false;
-  try {
-    await setOrderStatus(r, orderId, 'cancelled', 'system:expiry');
-    return true;
-  } catch (e) {
-    if (e instanceof AppError && e.code === 'INVALID_TRANSITION') return false; // staff moved it at the same moment
-    throw e;
-  }
-}
-defineTask('order_expiry', (d) => expireOrder(d.store_id!, d.id).then(() => {}));
 
 ordersRouter.post('/:id/status', canManage, async (req, res) => {
   const { status } = parse(z.object({ status: z.enum(ORDER_STATUSES) }), req.body);

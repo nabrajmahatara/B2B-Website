@@ -4,7 +4,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { connect, disconnect, models, plans, repos, subscriptions } from '../src/db.js';
-import { expireOrder } from '../src/routes/orders.js';
+import { expireOrder } from '../src/checkout.js';
 import { createStore } from '../src/routes/signup.js';
 
 const app = createApp();
@@ -184,7 +184,7 @@ describe('fixes before phase 3', () => {
     expect(row).toMatchObject({ units: 2, revenue: 200000, profit: 60000 }); // 2 x (1000 - 700), not 2 x (1000 - 600)
   });
 
-  it('an unpaid online-payment order expires: cancelled and restocked once; COD orders and orders staff moved on are left alone', async () => {
+  it('an unpaid pending-payment order expires: cancelled and restocked once; COD orders and orders staff moved on are left alone', async () => {
     const { variantId } = await product(5);
     const place = async (phone: string) => {
       const res = await call('alpha', 'post', '/api/v1/storefront/orders').send({ items: [{ variant_id: variantId, quantity: 2 }], customer: { name: 'Hari', phone, address: 'Pokhara 33700' } });
@@ -193,8 +193,8 @@ describe('fixes before phase 3', () => {
     };
     const abandoned = await place('9800000011');
     const handled = await place('9800000012');
-    // Checkout is COD-only today; mark these two as online-payment orders, the only kind that may expire.
-    await models.Order.updateMany({ _id: { $in: [abandoned, handled] }, store_id: storeA }, { $set: { payment_method: 'esewa' } });
+    // These two are placed cash-on-delivery; make them unpaid bank-transfer orders, the kind that may expire.
+    await models.Order.updateMany({ _id: { $in: [abandoned, handled] }, store_id: storeA }, { $set: { payment_method: 'bank_transfer', status: 'pending_payment' } });
     expect(await quantity(variantId)).toBe(1);
     await call('alpha', 'post', `/api/v1/orders/${handled}/status`, A).send({ status: 'paid' });
 

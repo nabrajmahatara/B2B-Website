@@ -3,7 +3,7 @@
 import { AppError } from './errors.js';
 import mongoose, { Schema, type ClientSession, type Model } from 'mongoose';
 import { v7 as uuidv7 } from 'uuid';
-import { BILLING_INTERVALS, COLOR_KEYS, EFFECTS, FEATURES, FONTS, ORDER_STATUSES, PAYMENT_METHODS, PO_STATUSES, STOCK_REASONS, type BillingInterval, type OrderStatus, type PlanInput, type ThemeInput } from '@platform/shared';
+import { BILLING_INTERVALS, COLOR_KEYS, EFFECTS, FEATURES, FONTS, ORDER_STATUSES, ORDER_TYPES, PAYMENT_METHODS, PO_STATUSES, STOCK_REASONS, STOREFRONT_LAYOUTS, type BillingInterval, type OrderStatus, type OrderType, type PlanInput, type StorefrontLayout, type ThemeInput } from '@platform/shared';
 
 mongoose.set('runValidators', true);
 mongoose.set('strictQuery', true);
@@ -63,6 +63,15 @@ const storeSchema = new Schema({
   // Who the membership invoice is made out to (Nepal: buyer PAN on tax invoices).
   billing: { legal_name: { type: String, default: '' }, pan: { type: String, default: '' }, address: { type: String, default: '' } },
   storage_bytes: { type: Number, default: 0, min: 0 }, // uploaded images, counted against the plan's storage_mb
+  storefront_layout: { type: String, enum: STOREFRONT_LAYOUTS }, // unset: chosen from business_type (layoutFor)
+  order_types: { type: [String], enum: ORDER_TYPES, default: undefined }, // unset: defaultOrderTypes(business_type)
+  // How website customers can pay. Gateway secrets are encrypted (encryptSecret) and never leave the API.
+  checkout: {
+    cod: { type: Boolean, default: true },
+    esewa: { enabled: { type: Boolean, default: false }, product_code: { type: String, default: '' }, secret_enc: { type: String } },
+    khalti: { enabled: { type: Boolean, default: false }, secret_enc: { type: String } },
+    bank: { enabled: { type: Boolean, default: false }, bank_name: { type: String, default: '' }, account_name: { type: String, default: '' }, account_number: { type: String, default: '' }, note: { type: String, default: '' } },
+  },
 }, schemaOpts).index({ status: 1, created_at: -1 }).index({ delete_after: 1 }, { partialFilterExpression: { delete_after: { $type: 'date' } } })
   // Unique among verified domains only: an unverified claim cannot block the real owner of a domain.
   .index({ custom_domain: 1 }, { unique: true, name: 'custom_domain_verified_unique', partialFilterExpression: { custom_domain_verified_at: { $type: 'date' } } });
@@ -216,6 +225,10 @@ const orderSchema = tenantScoped(new Schema({
   // Delivery details as given at checkout; the customer record may change later.
   contact: { name: String, phone: String, email: String, address: String },
   payment_method: { type: String, enum: PAYMENT_METHODS, required: true },
+  order_type: { type: String, enum: ORDER_TYPES, default: 'delivery' },
+  table: { type: String },
+  payment_ref: { type: String }, // the gateway's reference for the latest online payment attempt
+  bank_reference: { type: String }, // what the customer says they wrote on their bank transfer
   total: { type: Number, required: true, min: 0 },
   notes: { type: String, default: '' },
   created_by: { type: String }, // staff user for POS; empty for website orders
@@ -240,7 +253,8 @@ const orderItemSchema = tenantScoped(new Schema({
   unit_price: { type: Number, required: true, min: 0 },
   unit_cost: { type: Number, required: true, min: 0 },
   line_total: { type: Number, required: true, min: 0 },
-  voided: { type: Boolean, default: false },
+  note: { type: String }, // customer's note for this item, e.g. "less sugar"
+  voided: { type: Boolean, default: false }, // cancelled, or not paid yet: reports skip it
 }, schemaOpts))
   .index({ store_id: 1, order_id: 1 })
   .index({ store_id: 1, voided: 1, created_at: -1 });
@@ -472,6 +486,11 @@ export type Store = Stamps & {
   last_active_at?: Date; suspended_by_admin: boolean; status_reason: string; status_changed_at?: Date; delete_after?: Date;
   custom_domain?: string; custom_domain_token?: string; custom_domain_verified_at?: Date;
   billing: { legal_name: string; pan: string; address: string }; storage_bytes: number;
+  storefront_layout?: StorefrontLayout; order_types?: OrderType[];
+  checkout?: {
+    cod: boolean; esewa: { enabled: boolean; product_code: string; secret_enc?: string }; khalti: { enabled: boolean; secret_enc?: string };
+    bank: { enabled: boolean; bank_name: string; account_name: string; account_number: string; note: string };
+  };
 };
 export type StoreStatus = (typeof STORE_STATUSES)[number];
 export type PlanRow = Omit<Stamps, 'id'> & PlanInput & { id: string };
@@ -526,11 +545,12 @@ export type Customer = Stamps & { store_id: string; name: string; phone?: string
 export type Order = Stamps & {
   store_id: string; number: number; channel: 'web' | 'pos'; status: OrderStatus; customer_id?: string;
   contact?: { name?: string; phone?: string; email?: string; address?: string }; payment_method: string; total: number; notes: string;
+  order_type?: OrderType; table?: string; payment_ref?: string; bank_reference?: string;
   created_by?: string; idempotency_key?: string; history: { status: string; at: Date; user_id?: string }[];
 };
 export type OrderItem = Stamps & {
   store_id: string; order_id: string; variant_id: string; product_id: string; name: string; sku: string;
-  quantity: number; unit_price: number; unit_cost: number; line_total: number; voided: boolean;
+  quantity: number; unit_price: number; unit_cost: number; line_total: number; voided: boolean; note?: string;
 };
 export type Job = Stamps & {
   store_id: string; type: (typeof JOB_TYPES)[number]; status: 'queued' | 'running' | 'done' | 'failed';
@@ -726,8 +746,8 @@ export const stores = {
   },
   /** Who membership invoices are made out to (no theme_version bump). */
   setBilling: async (id: string, billing: NonNullable<Store['billing']>) => out<Store>(await models.Store.findOneAndUpdate({ _id: id }, { $set: { billing } }, { returnDocument: 'after' }).lean()),
-  update: async (id: string, set: Partial<Store>, tx?: Tx) =>
-    out<Store>(await models.Store.findOneAndUpdate({ _id: id }, { $set: set, $inc: { theme_version: 1 } }, { returnDocument: 'after', session: tx }).lean()),
+  update: async (id: string, set: Partial<Store>, tx?: Tx, unset: (keyof Store)[] = []) =>
+    out<Store>(await models.Store.findOneAndUpdate({ _id: id }, { $set: set, ...(unset.length && { $unset: Object.fromEntries(unset.map((k) => [k, 1])) }), $inc: { theme_version: 1 } }, { returnDocument: 'after', session: tx }).lean()),
   /**
    * Bumps theme_version only if themeId is not the selected theme. Called inside the delete transaction:
    * it write-conflicts with a concurrent activation, so the selected theme can never be deleted.
@@ -971,6 +991,9 @@ class OrderRepo extends TenantRepo<Order> {
     return { items, total };
   }
   byIdempotencyKey(key: string) { return this.findOne({ idempotency_key: key }); }
+  setPaymentRef(id: string, ref: string) {
+    return this.m.findOneAndUpdate(this.s({ _id: id, status: 'pending_payment' }), { $set: { payment_ref: ref } }, { returnDocument: 'after' }).lean().then((d) => out<Order>(d));
+  }
   /** Status change only from an allowed current status, so a cancel/refund (and its restock) happens once. */
   transition(id: string, from: OrderStatus[], to: OrderStatus, userId: string, tx: Tx) {
     return this.m.findOneAndUpdate(
@@ -995,6 +1018,8 @@ class OrderItemRepo extends TenantRepo<OrderItem> {
     await this.m.insertMany(docs.map((d) => ({ ...d, store_id: this.storeId })), { session: tx });
   }
   voidForOrder(orderId: string, tx: Tx) { return this.m.updateMany(this.s({ order_id: orderId }), { $set: { voided: true } }, { session: tx }); }
+  /** An unpaid order's items start voided; payment makes them count as sales. */
+  unvoidForOrder(orderId: string, tx: Tx) { return this.m.updateMany(this.s({ order_id: orderId }), { $set: { voided: false } }, { session: tx }); }
   private range(from: Date, to: Date) { return { store_id: this.storeId, voided: false, created_at: { $gte: from, $lt: to } }; }
   /** Revenue, cost, profit and order count per day/week/month, bucketed in the store's time zone. */
   async salesByPeriod(from: Date, to: Date, unit: ReportPeriod, timezone: string) {

@@ -1,8 +1,9 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { z } from 'zod';
-import { monthDayIn, resolveLiveTheme, webOrderSchema } from '@platform/shared';
+import { defaultOrderTypes, layoutFor, monthDayIn, resolveLiveTheme, webOrderSchema } from '@platform/shared';
 import { limit, themeCacheKey } from '../auth.js';
 import { cache } from '../cache.js';
+import { checkoutOptions, confirmPayment, isOnline, scheduleExpiry, startPayment } from '../checkout.js';
 import type { Product, Repos, Store, Variant } from '../db.js';
 import { AppError, notFound, parse } from '../errors.js';
 import { placeOrder } from './orders.js';
@@ -42,7 +43,10 @@ storefrontRouter.use((req, _res, next) => {
 storefrontRouter.get('/', async (req, res) => {
   const s = req.store!;
   res.json({
-    store: { name: s.name, subdomain: s.subdomain, currency: s.currency, default_locale: s.default_locale, about: s.about, contact: s.contact },
+    store: {
+      name: s.name, subdomain: s.subdomain, currency: s.currency, default_locale: s.default_locale, about: s.about, contact: s.contact,
+      layout: layoutFor(s), order_types: s.order_types ?? defaultOrderTypes(s.business_type), checkout: checkoutOptions(s),
+    },
     theme: await liveTheme(s, req.repos!),
   });
 });
@@ -74,23 +78,72 @@ storefrontRouter.get('/products/:id', async (req, res) => {
 });
 
 /**
- * Website checkout. Prices come from the database, never the client. Payment is cash on delivery for now;
- * online payment per store arrives with the payments work. Orders hold stock until the owner cancels them:
- * cash-on-delivery orders are never expired on a timer (an overnight order must reach staff), see expireOrder.
+ * Website checkout. Prices come from the database, never the client. Cash on delivery: the order is placed as 'new'
+ * and waits for staff; it never expires (an overnight order must reach them). eSewa/Khalti: the order is
+ * 'pending_payment', holding stock, until the gateway confirms payment (see checkout.ts). Bank transfer: pending until
+ * staff mark it paid. Unpaid orders expire and give their stock back.
  */
 storefrontRouter.post('/orders', async (req, res) => {
-  if (req.store!.status === 'read_only') throw new AppError(403, 'ORDERS_PAUSED', 'Online orders are paused at this store right now. Please contact the shop.');
-  await limit(`checkout:${req.store!.id}:${req.ip}`, 10, 3600); // stops one visitor from holding all the stock
+  const store = req.store!;
+  if (store.status === 'read_only') throw new AppError(403, 'ORDERS_PAUSED', 'Online orders are paused at this store right now. Please contact the shop.');
+  await limit(`checkout:${store.id}:${req.ip}`, 10, 3600); // stops one visitor from holding all the stock
   const input = parse(webOrderSchema, req.body);
+  if (!(store.order_types ?? defaultOrderTypes(store.business_type)).includes(input.order_type)) {
+    throw new AppError(400, 'ORDER_TYPE_UNAVAILABLE', 'This store does not offer that kind of order');
+  }
+  if (!checkoutOptions(store).methods.includes(input.payment_method)) {
+    throw new AppError(400, 'PROVIDER_UNAVAILABLE', 'This payment method is not available at this store right now');
+  }
   const r = req.repos!;
-  const order = await placeOrder(r, {
-    channel: 'web', status: 'new', items: input.items, contact: input.customer, notes: input.notes, payment_method: 'cod', onlineOnly: true,
+  const cod = input.payment_method === 'cod';
+  const placed = await placeOrder(r, {
+    channel: 'web', status: cod ? 'new' : 'pending_payment', items: input.items, contact: input.customer, notes: input.notes,
+    payment_method: input.payment_method, order_type: input.order_type, table: input.order_type === 'dine_in' ? input.table : '',
+    bank_reference: input.payment_method === 'bank_transfer' ? input.bank_reference : '', onlineOnly: true,
     idempotency_key: parse(z.string().max(100).optional(), req.get('idempotency-key')),
   });
+  // A retried checkout returns the same order; the task id makes a second schedule a no-op.
+  if (placed.status === 'pending_payment') await scheduleExpiry(store.id, placed);
+  req.log.info({ store_id: store.id, order_id: placed.id, total: placed.total, payment_method: placed.payment_method }, 'web order');
+  // A retry of an unpaid online order sends the customer to the gateway again.
+  const redirect = placed.status === 'pending_payment' && isOnline(placed.payment_method) ? await startPayment(store, placed, returnUrl(req, placed.id)) : undefined;
+  res.status(201).json({ ...(await publicOrder(r, store, placed.id)), redirect });
+});
+
+const returnUrl = (req: Request, orderId: string) => `${req.protocol}://${req.get('host')}/checkout/return/${orderId}`;
+
+/** What the customer sees about their own order: no cost, no internal notes. The order id is the (unguessable) key. */
+async function publicOrder(r: Repos, store: Store, id: string) {
+  const order = await r.orders.findById(id);
+  if (!order || order.channel !== 'web') throw notFound('Order');
   const items = await r.orderItems.forOrders([order.id]);
-  req.log.info({ store_id: req.store!.id, order_id: order.id, total: order.total }, 'web order');
-  res.status(201).json({
-    number: order.number, total: order.total, status: order.status,
-    items: items.map((i) => ({ name: i.name, quantity: i.quantity, unit_price: i.unit_price, line_total: i.line_total })),
-  });
+  return {
+    id: order.id, number: order.number, total: order.total, status: order.status, payment_method: order.payment_method,
+    order_type: order.order_type ?? 'delivery', table: order.table ?? '',
+    bank: order.payment_method === 'bank_transfer' && order.status === 'pending_payment' ? checkoutOptions(store).bank : null,
+    items: items.map((i) => ({ name: i.name, quantity: i.quantity, unit_price: i.unit_price, line_total: i.line_total, note: i.note ?? '' })),
+  };
+}
+
+storefrontRouter.get('/orders/:id', async (req, res) => {
+  res.json(await publicOrder(req.repos!, req.store!, String(req.params.id)));
+});
+
+/** Try paying again (the customer cancelled at the gateway, or the page was closed). */
+storefrontRouter.post('/orders/:id/pay', async (req, res) => {
+  await limit(`checkout-pay:${req.store!.id}:${req.ip}`, 20, 3600);
+  const order = await req.repos!.orders.findById(String(req.params.id));
+  if (!order || order.channel !== 'web') throw notFound('Order');
+  res.json({ redirect: await startPayment(req.store!, order, returnUrl(req, order.id)) });
+});
+
+/** The gateway sent the customer back: confirm with the gateway itself, then report where the order stands. */
+storefrontRouter.post('/orders/:id/verify', async (req, res) => {
+  await limit(`checkout-verify:${req.store!.id}:${req.ip}`, 30, 600);
+  const { query } = parse(z.object({ query: z.record(z.string(), z.string()).default({}) }), req.body);
+  const r = req.repos!;
+  const order = await r.orders.findById(String(req.params.id));
+  if (!order || order.channel !== 'web') throw notFound('Order');
+  const payment = await confirmPayment(req.store!, order, query);
+  res.json({ payment, order: await publicOrder(r, req.store!, order.id) });
 });
