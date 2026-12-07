@@ -1,17 +1,22 @@
 /* Platform design tokens shared by the dashboard and platform pages. Import after "tailwindcss".
-   The "shop ledger" palette: cool paper, ink, ruled lines; crimson is the ledger's margin rule and marks where you are. */
+   Two calm colours and one that pops: cream paper and near-black ink carry everything, and burnt orange (pop)
+   goes on the main button only, so the one thing to press is always the one thing in colour.
+   Links, focus rings and the "you are here" marker stay ink. */
 @source "./";
 @theme {
-  --color-ink: #1e2421;
-  --color-paper: #f3f3ef;
-  --color-line: #d9dad3;
-  --color-accent: #2c5a88;
-  --color-mark: #a4232e;
+  --color-ink: #1b1814;
+  --color-paper: #f6f0e4;
+  --color-line: #e2d8c6;
+  --color-accent: #1b1814;
+  --color-mark: #1b1814;
+  --color-pop: #c2410c;
+  --color-pop-hover: #a8380a;
   --color-good: #2f6b3f;
   --color-warn: #8a5a00;
   --color-bad: #a4232e;
+  /* Mukta carries Devanagari; headings and buttons fall back to it for Nepali text. */
   --font-sans: "Mukta", system-ui, sans-serif;
-  --font-display: "Martel", Georgia, serif;
+  --font-display: "Bricolage Grotesque", "Mukta", system-ui, sans-serif;
 }
 @layer base {
   body { -webkit-font-smoothing: antialiased; }

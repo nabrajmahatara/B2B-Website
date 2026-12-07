@@ -137,6 +137,22 @@ const starter = (name: string, colors: Palette, t: Partial<ThemeInput> & Pick<Th
   name, colors, fonts: { heading: 'Poppins', body: 'Inter' }, radius: 10, effect: 'none', schedule: null, ...t,
 });
 
+/**
+ * Two colours that get along and one that pops, used on buttons only. Offered in the theme editor
+ * ("Start from a palette") and included in every new store's starter themes.
+ */
+export function paletteThemes(storeName: string): ThemeInput[] {
+  const text = { headline: storeName, subtext: 'Quality products, friendly service.', banner: '', button: 'Shop now' };
+  return [
+    starter('Cream and orange', palette({ background: '#f6f0e4', card: '#fffaf1', text: '#1b1814', soft_text: '#5e564b', accent: '#c2410c', border: '#e2d8c6' }),
+      { text, fonts: { heading: 'Fraunces', body: 'Mukta' }, radius: 6 }),
+    starter('Navy and pink', palette({ background: '#ffffff', text: '#14213d', soft_text: '#4a5570', accent: '#be185d', border: '#dfe3ec', header_bg: '#14213d', header_text: '#ffffff' }),
+      { text, fonts: { heading: 'Poppins', body: 'Inter' }, radius: 12 }),
+    starter('Sand and blue', palette({ background: '#ece4d4', card: '#f7f2e8', text: '#2b2b2b', soft_text: '#5c5850', accent: '#1d4ed8', border: '#d6cbb5', header_bg: '#2b2b2b', header_text: '#ece4d4' }),
+      { text, fonts: { heading: 'Roboto Slab', body: 'Mukta' }, radius: 2 }),
+  ];
+}
+
 /** Every new store gets these. Dashain/Tihar follow the lunar calendar, so they ship unscheduled. */
 export function starterThemes(storeName: string): ThemeInput[] {
   const welcome = { headline: storeName, subtext: 'Quality products, friendly service.', banner: '', button: 'Shop now' };
@@ -160,6 +176,7 @@ export function starterThemes(storeName: string): ThemeInput[] {
       text: { ...welcome, banner: 'Happy Dashain! Festival offers inside.', headline: 'Dashain offers' }, fonts: { heading: 'Mukta', body: 'Mukta' } }),
     starter('Tihar', palette({ background: '#fffbeb', text: '#27170a', accent: '#c2410c', header_bg: '#451a03', header_text: '#fef3c7' }), {
       text: { ...welcome, banner: 'Happy Tihar! Light up your home.', headline: 'Festival of lights' }, effect: 'confetti', fonts: { heading: 'Mukta', body: 'Mukta' } }),
+    ...paletteThemes(storeName),
   ];
 }
 

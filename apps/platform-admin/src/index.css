@@ -2,14 +2,16 @@
 @import "@platform/ui/theme.css";
 @source "../../../packages/ui/src";
 
-/* The operators' "control desk": cool greys, a graphite rail, and amber kept for what needs attention.
-   Deliberately unlike the stores' warm ledger, so nobody mistakes which side they are on. */
+/* The operators' "control desk": cool greys and a graphite rail, with electric blue on the main button only.
+   Deliberately unlike the stores' warm cream, so nobody mistakes which side they are on. */
 @theme {
   --color-ink: #1a1f24;
   --color-paper: #eceff2;
   --color-line: #d3d8de;
-  --color-accent: #2f6699;
-  --color-mark: #c27d0e;
+  --color-accent: #1a1f24;
+  --color-mark: #9fb0c2;
+  --color-pop: #1d4ed8;
+  --color-pop-hover: #1a43bd;
   --color-rail: #1f252c;
   --color-warn: #9a5b00;
   --font-sans: "IBM Plex Sans", system-ui, sans-serif;

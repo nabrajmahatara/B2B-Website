@@ -85,7 +85,7 @@ export function PlatformHome() {
             <div className="space-y-4">
               <h2 className="font-display text-2xl font-bold">Your store is ready</h2>
               <p className="text-sm text-ink/70">Log in to your dashboard with the email and password you just chose.</p>
-              <a className="inline-flex h-10 items-center rounded bg-ink px-4 text-sm font-medium text-white" href={`${storeUrl(created)}/admin/login?email=${encodeURIComponent(form.email)}`}>
+              <a className="inline-flex h-10 items-center rounded-md bg-pop px-4 font-display text-sm font-semibold text-white hover:bg-pop-hover" href={`${storeUrl(created)}/admin/login?email=${encodeURIComponent(form.email)}`}>
                 Go to my dashboard
               </a>
               <p className="text-sm text-ink/60">Your website: <a className="underline" href={storeUrl(created)}>{created}.{ROOT_DOMAIN}</a></p>

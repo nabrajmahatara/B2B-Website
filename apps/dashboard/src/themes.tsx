@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import {
-  COLOR_KEYS, contrastWarnings, EFFECTS, FONTS, googleFontsHref, starterThemes, themeInputSchema, themeToCssVars,
+  COLOR_KEYS, contrastWarnings, EFFECTS, FONTS, googleFontsHref, paletteThemes, starterThemes, themeInputSchema, themeToCssVars,
   type ColorKey, type StorefrontLayout, type Theme, type ThemeInput,
 } from '@platform/shared';
 import { Alert, Badge, Button, Card, Field, Input, Select, Textarea, ThemeEffect } from '@platform/ui';
@@ -40,11 +40,13 @@ export function Themes() {
   const makeLive = useMutation({ mutationFn: () => send('POST', `/themes/${current!.id}/activate`), onSuccess: () => done(data?.mode === 'manual' ? 'Theme is live' : 'Fallback theme set'), ...opts });
   const duplicate = useMutation({ mutationFn: () => send<Theme>('POST', `/themes/${current!.id}/duplicate`), onSuccess: (t) => { setSelectedId(t.id); return done('Theme duplicated'); }, ...opts });
   const create = useMutation({
-    mutationFn: () => {
+    mutationFn: (base: ThemeInput & { label?: string }) => {
       const names = new Set(data!.themes.map((t) => t.name));
-      let name = 'New theme';
-      for (let n = 2; names.has(name); n++) name = `New theme ${n}`;
-      return send<Theme>('POST', '/themes', { ...starterThemes(store.name)[0], name });
+      const first = base.label ?? base.name;
+      let name = first;
+      for (let n = 2; names.has(name); n++) name = `${first} ${n}`;
+      const { label: _l, ...theme } = base;
+      return send<Theme>('POST', '/themes', { ...theme, name });
     },
     onSuccess: (t) => { setSelectedId(t.id); return done('Theme created'); }, ...opts,
   });
@@ -98,7 +100,23 @@ export function Themes() {
               </li>
             ))}
           </ul>
-          <Button variant="ghost" className="mt-2 w-full" onClick={() => create.mutate()} disabled={create.isPending}>+ New theme</Button>
+          <Button variant="ghost" className="mt-2 w-full" onClick={() => create.mutate({ ...starterThemes(store.name)[0], label: 'New theme' })} disabled={create.isPending}>+ New theme</Button>
+          <div className="mt-3 border-t border-line px-2 pt-3">
+            <p className="text-xs text-ink/60">Start from a palette: two calm colours, and one for buttons.</p>
+            <ul className="mt-2 space-y-1">
+              {paletteThemes(store.name).map((p) => (
+                <li key={p.name}>
+                  <button type="button" disabled={create.isPending} onClick={() => create.mutate(p)}
+                    className="flex w-full items-center gap-2 rounded px-1 py-1 text-left text-sm hover:bg-ink/5 disabled:opacity-50">
+                    <span aria-hidden="true" className="flex overflow-hidden rounded-sm ring-1 ring-black/10">
+                      <span className="size-4" style={{ background: p.colors.background }} /><span className="size-4" style={{ background: p.colors.text }} /><span className="size-4" style={{ background: p.colors.accent }} />
+                    </span>
+                    {p.name}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
         </Card>
 
         {/* Form */}

@@ -4,7 +4,7 @@ const cx = (...c: (string | false | undefined | null)[]) => c.filter(Boolean).jo
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost';
 const variants: Record<Variant, string> = {
-  primary: 'bg-ink text-white hover:bg-ink/88',
+  primary: 'bg-pop text-white hover:bg-pop-hover', // the only coloured control on a screen
   secondary: 'bg-white text-ink border border-line hover:border-ink/40',
   danger: 'bg-white text-bad border border-bad/30 hover:bg-bad/5',
   ghost: 'text-ink hover:bg-ink/6',
@@ -15,7 +15,7 @@ export function Button({ variant = 'primary', className, ...p }: ButtonHTMLAttri
       {...p}
       className={cx(
         // 40px tall on touch screens, 36px from the sm breakpoint up
-        'inline-flex h-10 items-center justify-center gap-2 rounded px-4 text-sm font-medium transition-colors sm:h-9',
+        'inline-flex h-10 items-center justify-center gap-2 rounded-md px-4 font-display text-sm font-semibold transition-colors sm:h-9',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45',
         variants[variant], className,
       )}

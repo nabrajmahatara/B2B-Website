@@ -49,7 +49,7 @@ function Login() {
         <p className="max-w-sm text-sm leading-relaxed">Operator access to every store on the platform. Actions here are recorded against your account.</p>
       </div>
       <div className="flex flex-col justify-center bg-white px-6 py-10 sm:px-10">
-        <p className="text-sm font-medium text-mark">Platform admin</p>
+        <p className="text-sm font-medium text-ink/60">Platform admin</p>
         <h1 className="mt-1 text-2xl font-semibold">Log in</h1>
         <form onSubmit={submit} className="mt-6 space-y-4">
           {login.isError && !(login.error instanceof ApiError && login.error.code === 'TWO_FACTOR_REQUIRED') && <Alert>{errMsg(login.error)}</Alert>}
