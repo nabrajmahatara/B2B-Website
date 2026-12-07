@@ -50,7 +50,8 @@ Tests: `pnpm test` (uses an in-memory MongoDB; covers tenant isolation, stock co
 | `PORT` | `4000` | |
 | `TRUST_PROXY` | `0` | Set to `1` behind a reverse proxy |
 | `PLATFORM_NAME` | `Platform` | |
-| `ORDER_EXPIRY_MINUTES` | `60` | For a future online-payment checkout: unpaid orders still `new` after this long are cancelled and restocked. Cash-on-delivery orders never expire |
+| `ORDER_EXPIRY_MINUTES` | `60` | Unpaid eSewa/Khalti website orders are cancelled and restocked after this long (the gateway is asked once more first). Cash-on-delivery orders never expire |
+| `BANK_TRANSFER_EXPIRY_HOURS` | `48` | Unpaid bank-transfer website orders are cancelled and restocked after this long |
 | `PLATFORM_JWT_SECRET` | (required) | 32+ characters, different from `STORE_JWT_SECRET` |
 | `ESEWA_PRODUCT_CODE`, `ESEWA_SECRET_KEY` | sandbox outside production | Production: also set `ESEWA_FORM_URL` and `ESEWA_STATUS_URL` to the live endpoints |
 | `KHALTI_SECRET_KEY` | unset | Khalti is offered only when set; production: `KHALTI_BASE_URL=https://khalti.com/api/v2` |
@@ -84,7 +85,7 @@ The tenant comes from the Host header. Store routes need `Authorization: Bearer 
 | POST | `/api/v1/auth/login`, `/refresh`, `/logout` | store users | Rate-limited login; rotating refresh cookie |
 | GET | `/api/v1/auth/me` | store users | Current user + store |
 | GET | `/api/v1/store`, `/store/overview` | store users | Settings, stock summary |
-| PATCH | `/api/v1/store` | owner | Name, about, contact, default language |
+| PATCH | `/api/v1/store` | owner | Name, about, contact, default language, business type, `storefront_layout` (gallery, shelf, catalogue, menu; `null` = from business type), `order_types` |
 | GET | `/api/v1/products` | store users | List (`search`, `status`, `low_stock=1`, `page`) |
 | POST / GET / PATCH | `/api/v1/products`, `/products/:id` | owner, manager (staff read-only) | Products with variants; archive via `status` |
 | POST | `/api/v1/products/:id/variants` | owner, manager | Add variant |
@@ -95,7 +96,9 @@ The tenant comes from the Host header. Store routes need `Authorization: Bearer 
 | PATCH / DELETE | `/api/v1/themes/:id` | owner | Edit / delete (not the selected theme) |
 | POST | `/api/v1/themes/:id/duplicate`, `/themes/:id/activate` | owner | Copy / make live (or fallback) |
 | PUT | `/api/v1/themes/mode` | owner | `manual` or `automatic` |
-| POST | `/api/v1/storefront/orders` | visitors (10/hour/IP) | Cash-on-delivery checkout; prices from the database; `Idempotency-Key` |
+| POST | `/api/v1/storefront/orders` | visitors (10/hour/IP) | Checkout: `order_type` (delivery, takeaway, dine_in + `table`), `payment_method` (cod, esewa, khalti, bank_transfer), a `note` per item; prices from the database; `Idempotency-Key`. COD orders start `new`; others `pending_payment`, and eSewa/Khalti return a `redirect` to the gateway |
+| GET | `/api/v1/storefront/orders/:id` | visitors | The customer's own order (status, items, bank details while unpaid) |
+| POST | `/api/v1/storefront/orders/:id/verify`, `/pay` | visitors | Gateway return: confirmed server-to-server with the store's gateway before the order becomes `paid` / start a new payment attempt |
 | GET | `/api/v1/products/export` | store users | Products and variants as CSV |
 | POST | `/api/v1/products/import` | owner, manager | CSV body (`text/csv`, 2 MB); runs as a background job, upserts by SKU |
 | GET | `/api/v1/variants/lookup?code=`, `/variants/search?q=` | store users | POS barcode/SKU scan and SKU search |
@@ -129,6 +132,7 @@ The tenant comes from the Host header. Store routes need `Authorization: Bearer 
 | GET / PUT / DELETE | `/api/v1/store/domain` | owner | Custom domain and the DNS records to add |
 | POST | `/api/v1/store/domain/verify` | owner | Checks the TXT record |
 | PUT | `/api/v1/billing/details` | owner | Buyer name, address and PAN for invoices |
+| GET / PUT | `/api/v1/store/checkout` | owner | Website payment options: COD, eSewa (merchant code + secret), Khalti (secret), bank details. Secrets are write-only and stored encrypted |
 
 Platform admin API, only on `admin.<domain>`, with its own tokens (`Authorization: Bearer <admin token>`):
 

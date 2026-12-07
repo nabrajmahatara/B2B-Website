@@ -6,15 +6,20 @@ Your website is at `yourname.<platform domain>`. You manage it from the same add
 
 1. **Store settings:** add your shop's name, phone, address and a few lines about it. These show on your website.
 2. **Inventory:** add your products. Each product can have sizes or colours (called variants), each with its own price, barcode and stock count. Add photos from your phone or computer; they are made smaller for you so pages load fast.
-3. **Theme editor:** choose your website's colours and fonts. You can make a theme for Dashain or Tihar and set the dates. In automatic mode the website switches to it on those days and back afterwards.
-4. **Login security:** turn on the code from an authenticator app (two-step login). Then nobody can get in with only your password.
+3. **Store settings → Website layout and orders:** your website's layout follows your business type. Clothing gets big photos, grocery and hardware a quick-add shelf, electronics and books a detailed catalogue, and a cafe a menu where customers can add a note to each item ("less sugar"). You can pick another layout here. Also choose how customers get their orders: delivery, takeaway or dine-in (they give their table number).
+4. **Store settings → How customers pay:** cash on delivery, eSewa, Khalti and bank transfer. For eSewa and Khalti, enter the keys from your own merchant account; the money goes straight to you. For bank transfer, enter your account details; customers see them after ordering.
+5. **Theme editor:** choose your website's colours and fonts. You can make a theme for Dashain or Tihar and set the dates. In automatic mode the website switches to it on those days and back afterwards.
+6. **Login security:** turn on the code from an authenticator app (two-step login). Then nobody can get in with only your password.
 
 Already have a product list in Excel? Save it as CSV and use **Import CSV** on the Inventory page. Products with the same SKU are updated, not copied.
 
 ## Selling
 
 - **Sell** is the counter screen. Scan a barcode or type a SKU, set the quantity and finish the sale. Stock goes down straight away.
-- Website orders appear in **Orders** as *new*. Call the customer, then mark the order *confirmed*, *shipped* and *delivered*. Website orders keep their stock until you confirm or cancel them, so check new orders every day.
+- Cash-on-delivery website orders appear in **Orders** as *new*. Call the customer, then mark the order *paid*, *packed* and *delivered*. They keep their stock until you deal with them, so check new orders every day.
+- eSewa and Khalti orders become *paid* by themselves once the payment company confirms the money. Until then they show *awaiting payment*; if the customer never pays, the order is cancelled after an hour and the stock goes back.
+- Bank-transfer orders show *awaiting payment* with the customer's transfer reference. When the money is in your account, open the order and press **Payment received**. Unpaid ones are cancelled after two days.
+- Notes on items (for example "oat milk") and the table number for dine-in show on the order.
 - If you cancel or refund an order, its stock is added back once.
 
 ## Stock
