@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { formatMoney, ORDER_STATUSES, ORDER_TRANSITIONS, PAYMENT_METHODS, type OrderStatus } from '@platform/shared';
 import { Alert, Badge, Button, Card, Field, Input, Select } from '@platform/ui';
 import { api, ApiError, send } from './api';
@@ -20,6 +20,17 @@ export const errMsg = (e: unknown) => (e instanceof ApiError ? e.message : e ? '
 export const optionLabel = (v: { size?: string; color?: string }) => [v.size, v.color].filter(Boolean).join(' / ');
 const STATUS_TONE: Record<OrderStatus, 'neutral' | 'green' | 'amber' | 'red'> = { pending_payment: 'neutral', new: 'amber', paid: 'green', packed: 'neutral', delivered: 'green', cancelled: 'red', refunded: 'red' };
 export const statusLabel = (s: string) => (s === 'pending_payment' ? 'awaiting payment' : s);
+
+/** Whether the money is in, from the order's status and history (cash on delivery is only paid once staff mark it). */
+export function paymentStatus(o: Pick<Order, 'status' | 'history' | 'payment_method' | 'order_type'>) {
+  const wasPaid = o.status === 'paid' || !!o.history?.some((h) => h.status === 'paid');
+  if (o.status === 'refunded') return 'Refunded';
+  if (o.status === 'pending_payment') return 'Awaiting payment';
+  if (wasPaid) return 'Paid';
+  if (o.status === 'cancelled') return 'Not paid (cancelled)';
+  if (o.payment_method !== 'cod') return 'Not marked paid';
+  return o.order_type && o.order_type !== 'delivery' ? 'Not paid yet: take payment at the counter, then mark it paid' : 'Not paid yet: collect cash on delivery, then mark it paid';
+}
 export const StatusBadge = ({ status }: { status: string }) => <Badge tone={STATUS_TONE[status as OrderStatus] ?? 'neutral'}>{statusLabel(status)}</Badge>;
 const ORDER_TYPE_LABEL = { delivery: 'Delivery', takeaway: 'Takeaway', dine_in: 'Dine-in' } as const;
 const payLabel = (m: string) => ({ cash: 'Cash', card: 'Card', esewa: 'eSewa', khalti: 'Khalti', bank_transfer: 'Bank transfer', cod: 'Cash on delivery' })[m] ?? m;
@@ -211,6 +222,7 @@ function Receipt({ order, storeName, onNew }: { order: Order; storeName: string;
 // ---------- Orders ----------
 export function Orders() {
   const { store } = useAuth();
+  const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const status = params.get('status') ?? '';
   const channel = params.get('channel') ?? '';
@@ -245,7 +257,8 @@ export function Orders() {
             <thead className="border-b border-line text-left text-xs text-ink/60"><tr><th className="p-3 font-medium">Order</th><th className="font-medium">Date</th><th className="font-medium">Customer</th><th className="font-medium">Channel</th><th className="text-right font-medium">Total</th><th className="p-3 font-medium">Status</th></tr></thead>
             <tbody>
               {q.data.items.map((o) => (
-                <tr key={o.id} className="border-b border-line last:border-0 hover:bg-paper">
+                // The whole row opens the order; the number stays a real link for keyboard and new-tab use.
+                <tr key={o.id} onClick={() => nav(`/orders/${o.id}`)} className="cursor-pointer border-b border-line last:border-0 hover:bg-paper">
                   <td className="p-3"><Link className="font-medium underline-offset-2 hover:underline" to={`/orders/${o.id}`}>#{o.number}</Link></td>
                   <td>{new Date(o.created_at).toLocaleDateString()}</td>
                   <td>{o.contact?.name ?? '—'}</td>
@@ -320,7 +333,9 @@ export function OrderDetail() {
         </Card>
         <div className="space-y-4">
           <Card className="space-y-1 p-4 text-sm">
-            <p className="font-medium">{o.channel === 'web' ? 'Website order' : 'In-shop sale'}, {o.payment_method === 'cod' && o.order_type && o.order_type !== 'delivery' ? 'pay at the counter' : payLabel(o.payment_method)}</p>
+            <p className="font-medium">{o.channel === 'web' ? 'Website order' : 'In-shop sale'}</p>
+            <p>Payment method: <span className="font-medium">{o.payment_method === 'cod' && o.order_type && o.order_type !== 'delivery' ? 'Pay at the counter' : payLabel(o.payment_method)}</span></p>
+            <p>Payment status: <span className="font-medium">{paymentStatus(o)}</span></p>
             {o.channel === 'web' && o.order_type && <p className="font-medium">{ORDER_TYPE_LABEL[o.order_type]}{o.table ? `, table ${o.table}` : ''}</p>}
             {o.bank_reference && <p>Transfer reference: {o.bank_reference}</p>}
             {o.contact?.name && <p>{o.contact.name}</p>}
