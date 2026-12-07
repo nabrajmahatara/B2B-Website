@@ -14,7 +14,7 @@ Already have a product list in Excel? Save it as CSV and use **Import CSV** on t
 ## Selling
 
 - **Sell** is the counter screen. Scan a barcode or type a SKU, set the quantity and finish the sale. Stock goes down straight away.
-- Website orders appear in **Orders** as *new*. Call the customer, then mark the order *confirmed*, *shipped* and *delivered*. Orders nobody confirms are cancelled automatically after a while, and their stock goes back on the shelf.
+- Website orders appear in **Orders** as *new*. Call the customer, then mark the order *confirmed*, *shipped* and *delivered*. Website orders keep their stock until you confirm or cancel them, so check new orders every day.
 - If you cancel or refund an order, its stock is added back once.
 
 ## Stock

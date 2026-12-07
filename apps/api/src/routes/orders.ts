@@ -163,11 +163,14 @@ export async function setOrderStatus(r: Repos, id: string, status: OrderStatus, 
   });
 }
 
-/** Cancels a website order nobody acted on, releasing its stock. A no-op once staff have moved it on. */
+/**
+ * Cancels an unpaid online-payment order nobody completed, releasing its stock. A no-op once staff have moved it on,
+ * and always for cash on delivery: COD orders wait for staff. Schedule 'order_expiry' only from an online-payment checkout.
+ */
 export async function expireOrder(storeId: string, orderId: string) {
   const r = repos(storeId);
   const order = await r.orders.findById(orderId);
-  if (order?.status !== 'new') return false;
+  if (order?.status !== 'new' || order.payment_method === 'cod') return false;
   try {
     await setOrderStatus(r, orderId, 'cancelled', 'system:expiry');
     return true;

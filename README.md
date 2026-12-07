@@ -50,7 +50,7 @@ Tests: `pnpm test` (uses an in-memory MongoDB; covers tenant isolation, stock co
 | `PORT` | `4000` | |
 | `TRUST_PROXY` | `0` | Set to `1` behind a reverse proxy |
 | `PLATFORM_NAME` | `Platform` | |
-| `ORDER_EXPIRY_MINUTES` | `60` | Website orders still `new` after this long are cancelled and restocked |
+| `ORDER_EXPIRY_MINUTES` | `60` | For a future online-payment checkout: unpaid orders still `new` after this long are cancelled and restocked. Cash-on-delivery orders never expire |
 | `PLATFORM_JWT_SECRET` | (required) | 32+ characters, different from `STORE_JWT_SECRET` |
 | `ESEWA_PRODUCT_CODE`, `ESEWA_SECRET_KEY` | sandbox outside production | Production: also set `ESEWA_FORM_URL` and `ESEWA_STATUS_URL` to the live endpoints |
 | `KHALTI_SECRET_KEY` | unset | Khalti is offered only when set; production: `KHALTI_BASE_URL=https://khalti.com/api/v2` |
