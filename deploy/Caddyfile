@@ -1,0 +1,50 @@
+# Every store host (<sub>.ROOT_DOMAIN and verified custom domains) gets its own certificate on first visit.
+# Caddy asks the API first, so certificates are only issued for real stores.
+{
+	email {$ACME_EMAIL}
+	on_demand_tls {
+		ask http://api:4000/internal/tls-ask
+	}
+}
+
+(api) {
+	# The API resolves the store from the Host header, which Caddy passes through unchanged.
+	@api path /api/* /uploads/* /healthz /readyz
+	handle @api {
+		reverse_proxy api:4000
+	}
+	# Only Caddy may call the TLS check.
+	handle /internal/* {
+		respond 404
+	}
+}
+
+admin.{$ROOT_DOMAIN} {
+	tls {
+		on_demand
+	}
+	import api
+	handle {
+		root * /srv/platform-admin
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+https:// {
+	tls {
+		on_demand
+	}
+	import api
+	redir /admin /admin/
+	handle_path /admin/* {
+		root * /srv/dashboard
+		try_files {path} /index.html
+		file_server
+	}
+	handle {
+		root * /srv/web-store
+		try_files {path} /index.html
+		file_server
+	}
+}

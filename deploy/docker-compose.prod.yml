@@ -1,0 +1,39 @@
+# Production: docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d --build
+# MongoDB is external (Atlas or your own replica set): set MONGO_URL in deploy/.env. See docs/deployment.md.
+services:
+  api:
+    build: { context: .., dockerfile: deploy/Dockerfile, target: api }
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      TRUST_PROXY: "1"
+      REDIS_URL: redis://redis:6379
+      UPLOAD_DIR: /data/uploads
+      BACKUP_DIR: /data/backups
+    volumes: ["api-data:/data"]
+    depends_on: [redis]
+    restart: unless-stopped
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: web
+      args:
+        VITE_ROOT_DOMAIN: ${ROOT_DOMAIN}
+        VITE_PLATFORM_NAME: ${PLATFORM_NAME:-Platform}
+    environment:
+      ROOT_DOMAIN: ${ROOT_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes: ["caddy-data:/data"]
+    depends_on: [api]
+    restart: unless-stopped
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: ["redis-data:/data"]
+    restart: unless-stopped
+volumes:
+  api-data:
+  caddy-data:
+  redis-data:
