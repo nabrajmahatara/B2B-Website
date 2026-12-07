@@ -1,63 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { Link, NavLink, Route, Routes, useParams, useSearchParams } from 'react-router';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, Navigate, NavLink, Route, Routes, useParams, useSearchParams } from 'react-router';
 import { formatMoney, googleFontsHref, themeToCssVars, type ThemeInput } from '@platform/shared';
 import { ThemeEffect } from '@platform/ui';
 import { api, ApiError } from './api';
-
-// ---------- Data ----------
-type StoreInfo = { name: string; currency: string; default_locale: 'en' | 'ne'; about: string; contact: { email: string; phone: string; address: string } };
-type PublicVariant = { id: string; size?: string; color?: string; price: number; in_stock: boolean };
-type PublicProduct = { id: string; name: string; description: string; category: string; images: string[]; price_from: number; in_stock: boolean; variants: PublicVariant[] };
-type ProductPage = { items: PublicProduct[]; total: number; page: number; limit: number };
-
-// ---------- i18n ----------
-const dict = {
-  en: {
-    home: 'Home', products: 'Products', about: 'About', contact: 'Contact', search: 'Search products', all: 'All',
-    inStock: 'In stock', outOfStock: 'Out of stock', from: 'From', newArrivals: 'New arrivals', viewAll: 'View all',
-    ownerLogin: 'Owner login', noProducts: 'No products found.', prev: 'Previous', next: 'Next', loading: 'Loading…',
-    orderNote: 'To order, contact the store.', phone: 'Phone', email: 'Email', address: 'Address', back: 'Back to products',
-    notFound: 'There is no store at this address.', unavailable: 'This store is temporarily unavailable. Please check back soon.',
-    productMissing: 'This product is no longer available.', error: 'Something went wrong. Please refresh the page.',
-    cart: 'Cart', addToCart: 'Add to cart', added: 'Added to cart', emptyCart: 'Your cart is empty.', remove: 'Remove', quantity: 'Quantity',
-    total: 'Total', checkout: 'Checkout', yourDetails: 'Your details', name: 'Full name', deliveryAddress: 'Delivery address',
-    notes: 'Notes for the store (optional)', emailOptional: 'Email (optional)', placeOrder: 'Place order', placing: 'Placing order…',
-    cod: 'Payment: cash on delivery.', thanks: 'Thank you! Your order is placed.', orderNumber: 'Order number', weWillCall: 'The store will call you to confirm delivery.',
-    continueShopping: 'Continue shopping', checkFields: 'Please check the highlighted fields.',
-    byCategory: 'Shop by category', viewCart: 'View cart', options: 'Options', less: 'One fewer', more: 'One more', visit: 'Visit or call',
-  },
-  ne: {
-    home: 'गृहपृष्ठ', products: 'उत्पादनहरू', about: 'हाम्रो बारेमा', contact: 'सम्पर्क', search: 'उत्पादन खोज्नुहोस्', all: 'सबै',
-    inStock: 'स्टकमा छ', outOfStock: 'स्टक सकियो', from: 'देखि', newArrivals: 'नयाँ आगमन', viewAll: 'सबै हेर्नुहोस्',
-    ownerLogin: 'सञ्चालक लगइन', noProducts: 'कुनै उत्पादन भेटिएन।', prev: 'अघिल्लो', next: 'अर्को', loading: 'लोड हुँदैछ…',
-    orderNote: 'अर्डर गर्न पसलमा सम्पर्क गर्नुहोस्।', phone: 'फोन', email: 'इमेल', address: 'ठेगाना', back: 'उत्पादनहरूमा फर्कनुहोस्',
-    notFound: 'यो ठेगानामा कुनै पसल छैन।', unavailable: 'यो पसल अस्थायी रूपमा उपलब्ध छैन। कृपया पछि फेरि हेर्नुहोस्।',
-    productMissing: 'यो उत्पादन अब उपलब्ध छैन।', error: 'केही गडबड भयो। कृपया पृष्ठ रिफ्रेस गर्नुहोस्।',
-    cart: 'कार्ट', addToCart: 'कार्टमा राख्नुहोस्', added: 'कार्टमा राखियो', emptyCart: 'तपाईंको कार्ट खाली छ।', remove: 'हटाउनुहोस्', quantity: 'संख्या',
-    total: 'जम्मा', checkout: 'चेकआउट', yourDetails: 'तपाईंको विवरण', name: 'पूरा नाम', deliveryAddress: 'डेलिभरी ठेगाना',
-    notes: 'पसलका लागि टिप्पणी (ऐच्छिक)', emailOptional: 'इमेल (ऐच्छिक)', placeOrder: 'अर्डर गर्नुहोस्', placing: 'अर्डर हुँदैछ…',
-    cod: 'भुक्तानी: डेलिभरीमा नगद।', thanks: 'धन्यवाद! तपाईंको अर्डर भयो।', orderNumber: 'अर्डर नम्बर', weWillCall: 'डेलिभरी पक्का गर्न पसलले तपाईंलाई फोन गर्नेछ।',
-    continueShopping: 'किनमेल जारी राख्नुहोस्', checkFields: 'कृपया चिन्ह लगाइएका विवरण जाँच्नुहोस्।',
-    byCategory: 'श्रेणी अनुसार किनमेल', viewCart: 'कार्ट हेर्नुहोस्', options: 'विकल्पहरू', less: 'एक घटाउनुहोस्', more: 'एक थप्नुहोस्', visit: 'आउनुहोस् वा फोन गर्नुहोस्',
-  },
-};
-type Locale = keyof typeof dict;
-type CartLine = { variant_id: string; product_id: string; name: string; option: string; price: number; image?: string; quantity: number };
-type Cart = { lines: CartLine[]; add: (l: CartLine) => void; setQty: (variantId: string, n: number) => void; clear: () => void };
-const Ctx = createContext<{ t: (typeof dict)['en']; locale: Locale; setLocale: (l: Locale) => void; store: StoreInfo; cart: Cart }>(null!);
-
-function useCart(): Cart {
-  const [lines, setLines] = useState<CartLine[]>(() => { try { return JSON.parse(localStorage.getItem('cart') ?? '[]'); } catch { return []; } });
-  useEffect(() => localStorage.setItem('cart', JSON.stringify(lines)), [lines]);
-  return {
-    lines,
-    add: (l) => setLines((ls) => ls.some((x) => x.variant_id === l.variant_id) ? ls.map((x) => (x.variant_id === l.variant_id ? { ...x, quantity: Math.min(20, x.quantity + l.quantity) } : x)) : [...ls, l]),
-    setQty: (id, n) => setLines((ls) => (n <= 0 ? ls.filter((x) => x.variant_id !== id) : ls.map((x) => (x.variant_id === id ? { ...x, quantity: Math.min(20, n) } : x)))),
-    clear: () => setLines([]),
-  };
-}
-const useStore = () => useContext(Ctx);
+import { CartPage, PaymentReturn } from './checkout';
+import { Menu, parseSpecs, ProductList, SpecTable } from './layouts';
+import { button, Ctx, dict, link, optionLabel, Picture, useCart, useStore, wrap, type Locale, type ProductPage, type PublicProduct, type PublicVariant, type StoreInfo } from './shop';
 
 // ---------- Shell ----------
 export function Storefront() {
@@ -87,25 +36,24 @@ export function Storefront() {
     <Ctx.Provider value={{ t: dict[active], locale: active, setLocale: choose, store, cart }}>
       <Shell theme={q.data.theme}>
         <Routes>
-          <Route index element={<Home theme={q.data.theme} />} />
-          <Route path="products" element={<Products />} />
+          <Route index element={store.layout === 'menu' ? <Menu headline={q.data.theme.text.headline} subtext={q.data.theme.text.subtext} /> : <Home theme={q.data.theme} />} />
+          <Route path="products" element={store.layout === 'menu' ? <Navigate to="/" replace /> : <Products />} />
           <Route path="products/:id" element={<ProductDetail />} />
           <Route path="about" element={<About />} />
           <Route path="contact" element={<Contact />} />
           <Route path="cart" element={<CartPage />} />
+          <Route path="checkout/return/:id" element={<PaymentReturn />} />
         </Routes>
       </Shell>
     </Ctx.Provider>
   );
 }
 
-const wrap = 'mx-auto w-full max-w-6xl px-5 sm:px-8';
-const button = 'inline-flex h-12 items-center justify-center rounded-t bg-t-accent px-7 font-semibold text-t-on-accent transition-opacity hover:opacity-90 disabled:opacity-60';
-
 function Shell({ theme, children }: { theme: ThemeInput; children: ReactNode }) {
   const { t, locale, setLocale, store, cart } = useStore();
   useEffect(() => { document.title = store.name; document.documentElement.lang = locale; }, [store.name, locale]);
   const count = cart.lines.reduce((n, l) => n + l.quantity, 0);
+  const [shop, shopLabel] = store.layout === 'menu' ? ['/', t.menu] : ['/products', t.products];
   const nav = ({ isActive }: { isActive: boolean }) => `whitespace-nowrap border-b-2 py-1 text-[15px] ${isActive ? 'border-current' : 'border-transparent opacity-80 hover:opacity-100'}`;
   return (
     <div style={themeToCssVars(theme)} className="flex min-h-screen flex-col bg-t-bg font-t-body text-t-text antialiased">
@@ -115,7 +63,7 @@ function Shell({ theme, children }: { theme: ThemeInput; children: ReactNode }) 
         <div className={`${wrap} flex items-center gap-6 py-4`}>
           <Link to="/" className="mr-auto font-t-heading text-xl font-bold leading-tight sm:text-2xl">{store.name}</Link>
           <nav aria-label="Main" className="hidden items-center gap-6 md:flex">
-            <NavLink to="/products" className={nav}>{t.products}</NavLink>
+            <NavLink to={shop} end className={nav}>{shopLabel}</NavLink>
             <NavLink to="/about" className={nav}>{t.about}</NavLink>
             <NavLink to="/contact" className={nav}>{t.contact}</NavLink>
           </nav>
@@ -128,7 +76,7 @@ function Shell({ theme, children }: { theme: ThemeInput; children: ReactNode }) 
           </NavLink>
         </div>
         <nav aria-label="Main" className={`${wrap} -mt-1 flex gap-6 overflow-x-auto pb-3 md:hidden`}>
-          <NavLink to="/products" className={nav}>{t.products}</NavLink>
+          <NavLink to={shop} end className={nav}>{shopLabel}</NavLink>
           <NavLink to="/about" className={nav}>{t.about}</NavLink>
           <NavLink to="/contact" className={nav}>{t.contact}</NavLink>
         </nav>
@@ -149,7 +97,7 @@ function Shell({ theme, children }: { theme: ThemeInput; children: ReactNode }) 
             </div>
           )}
           <nav aria-label="Footer" className="flex flex-col items-start gap-1.5 text-sm">
-            <Link to="/products" className="opacity-80 hover:opacity-100">{t.products}</Link>
+            <Link to={shop} className="opacity-80 hover:opacity-100">{shopLabel}</Link>
             <Link to="/about" className="opacity-80 hover:opacity-100">{t.about}</Link>
             <Link to="/contact" className="opacity-80 hover:opacity-100">{t.contact}</Link>
           </nav>
@@ -181,7 +129,7 @@ function Home({ theme }: { theme: ThemeInput }) {
             {theme.text.subtext && <p className="mt-5 max-w-md text-lg leading-relaxed text-t-soft">{theme.text.subtext}</p>}
             <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
               <Link to="/products" className={button}>{theme.text.button}</Link>
-              <Link to="/about" className="text-[15px] font-medium underline decoration-t-border decoration-2 underline-offset-[6px] hover:decoration-current">{t.about}</Link>
+              <Link to="/about" className={link}>{t.about}</Link>
             </div>
           </div>
           {pics.length > 0 && (
@@ -213,16 +161,16 @@ function Home({ theme }: { theme: ThemeInput }) {
       <section className={`${wrap} pt-14`} aria-labelledby="new">
         <div className="mb-6 flex items-baseline justify-between gap-4">
           <h2 id="new" className="font-t-heading text-2xl font-bold sm:text-3xl">{t.newArrivals}</h2>
-          <Link to="/products" className="text-[15px] font-medium underline decoration-t-border decoration-2 underline-offset-[6px] hover:decoration-current">{t.viewAll}</Link>
+          <Link to="/products" className={link}>{t.viewAll}</Link>
         </div>
-        <Grid page={q.data} loading={q.isPending} />
+        <ProductList page={q.data} loading={q.isPending} />
       </section>
     </>
   );
 }
 
 function Products() {
-  const { t } = useStore();
+  const { t, store } = useStore();
   const [params, setParams] = useSearchParams();
   const search = params.get('search') ?? '';
   const category = params.get('category') ?? '';
@@ -247,13 +195,28 @@ function Products() {
             className="h-11 w-full rounded-t border border-t-border bg-t-card px-4 text-t-text placeholder:text-t-soft focus:border-t-accent focus:outline-none" />
         </form>
       </div>
-      {!!cats.data?.items.length && (
-        <div className="mt-6 flex gap-6 overflow-x-auto border-b border-t-border">
-          <button className={tab(!category)} onClick={() => update({ category: '', page: '' })}>{t.all}</button>
-          {cats.data.items.map((c) => <button key={c} className={tab(c === category)} onClick={() => update({ category: c, page: '' })}>{c}</button>)}
+      {store.layout === 'shelf' && !!cats.data?.items.length ? (
+        // Shelf: the category list stays beside the products, like aisle signs.
+        <div className="mt-6 grid gap-6 md:grid-cols-[180px_minmax(0,1fr)]">
+          <nav aria-label={t.categories} className="flex gap-2 overflow-x-auto md:flex-col md:gap-0.5">
+            {['', ...cats.data.items].map((c) => (
+              <button key={c || 'all'} onClick={() => update({ category: c, page: '' })} aria-current={c === category ? 'true' : undefined}
+                className={`whitespace-nowrap rounded-t px-3 py-1.5 text-left text-[15px] ${c === category ? 'bg-t-accent font-semibold text-t-on-accent' : 'hover:bg-t-card'}`}>{c || t.all}</button>
+            ))}
+          </nav>
+          <ProductList page={q.data} loading={q.isPending} />
         </div>
+      ) : (
+        <>
+          {!!cats.data?.items.length && (
+            <div className="mt-6 flex gap-6 overflow-x-auto border-b border-t-border">
+              <button className={tab(!category)} onClick={() => update({ category: '', page: '' })}>{t.all}</button>
+              {cats.data.items.map((c) => <button key={c} className={tab(c === category)} onClick={() => update({ category: c, page: '' })}>{c}</button>)}
+            </div>
+          )}
+          <div className="mt-8"><ProductList page={q.data} loading={q.isPending} /></div>
+        </>
       )}
-      <div className="mt-8"><Grid page={q.data} loading={q.isPending} /></div>
       {pages > 1 && (
         <nav aria-label="Pagination" className="mt-10 flex items-center justify-center gap-6 text-[15px]">
           <button disabled={page <= 1} onClick={() => update({ page: String(page - 1) })} className="font-medium disabled:opacity-35">{t.prev}</button>
@@ -262,35 +225,6 @@ function Products() {
         </nav>
       )}
     </div>
-  );
-}
-
-/** A product picture, or the product's initial when it has none. */
-function Picture({ src, name, eager, className = '' }: { src?: string; name: string; eager?: boolean; className?: string }) {
-  return src
-    ? <img src={src} alt="" loading={eager ? 'eager' : 'lazy'} className={`h-full w-full object-cover ${className}`} />
-    : <span aria-hidden="true" className="grid h-full w-full place-items-center font-t-heading text-5xl font-bold text-t-soft opacity-50">{name.trim()[0]}</span>;
-}
-
-function Grid({ page, loading }: { page?: ProductPage; loading: boolean }) {
-  const { t, store } = useStore();
-  if (loading) return <p className="text-t-soft">{t.loading}</p>;
-  if (!page?.items.length) return <p className="py-10 text-t-soft">{t.noProducts}</p>;
-  return (
-    <ul className="grid grid-cols-2 gap-x-4 gap-y-9 sm:gap-x-6 md:grid-cols-3 lg:grid-cols-4">
-      {page.items.map((p, i) => (
-        <li key={p.id}>
-          <Link to={`/products/${p.id}`} className="group block">
-            <div className="relative aspect-[4/5] overflow-hidden rounded-t bg-t-card ring-1 ring-t-border ring-inset">
-              <Picture src={p.images[0]} name={p.name} eager={i < 4} className="transition-transform duration-500 group-hover:scale-[1.03]" />
-              {!p.in_stock && <span className="absolute left-2 top-2 rounded-t bg-t-bg px-2 py-0.5 text-xs font-medium">{t.outOfStock}</span>}
-            </div>
-            <p className="mt-3 line-clamp-2 font-medium leading-snug group-hover:underline">{p.name}</p>
-            <p className="mt-0.5 text-[15px] tabular-nums text-t-soft">{p.variants.length > 1 && `${t.from} `}{formatMoney(p.price_from, store.currency)}</p>
-          </Link>
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -306,7 +240,9 @@ function ProductDetail() {
   if (q.isError) return <p className={`${wrap} pt-10`}>{t.productMissing} <Link to="/products" className="underline">{t.back}</Link></p>;
   const p = q.data;
   const v = p.variants.find((x) => x.id === variantId) ?? p.variants.find((x) => x.in_stock) ?? p.variants[0];
-  const label = (x: PublicVariant) => [x.size, x.color].filter(Boolean).join(' / ') || '—';
+  const label = (x: PublicVariant) => optionLabel(x) || '—';
+  const { specs, text } = store.layout === 'catalogue' ? parseSpecs(p.description) : { specs: [], text: p.description };
+  const pays = store.checkout.methods.map((m) => (m === 'cod' ? t.pay_cod : t[`pay_${m}`])).join(', ');
   const step = 'grid size-11 place-items-center text-lg disabled:opacity-35';
   return (
     <div className={`${wrap} pt-8`}>
@@ -361,8 +297,9 @@ function ProductDetail() {
             </div>
           )}
           {added && <p role="status" className="mt-3 text-sm">{t.added}. <Link to="/cart" className="font-medium underline">{t.viewCart}</Link></p>}
-          <p className="mt-6 border-l-2 border-t-accent pl-3 text-sm leading-relaxed text-t-soft">{t.cod} {t.weWillCall}</p>
-          {p.description && <p className="mt-8 max-w-prose whitespace-pre-line leading-relaxed">{p.description}</p>}
+          <p className="mt-6 border-l-2 border-t-accent pl-3 text-sm leading-relaxed text-t-soft">{t.howPay.replace('?', ':')} {pays}.</p>
+          {text && <p className="mt-8 max-w-prose whitespace-pre-line leading-relaxed">{text}</p>}
+          <SpecTable specs={specs} />
         </div>
       </div>
     </div>
@@ -391,99 +328,5 @@ function Contact() {
         ))}
       </dl>
     </article>
-  );
-}
-
-function CartPage() {
-  const { t, store, cart } = useStore();
-  const [form, setForm] = useState({ name: '', phone: '', email: '', address: '', notes: '' });
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [placed, setPlaced] = useState<{ number: number; total: number } | null>(null);
-  const [key, setKey] = useState(() => crypto.randomUUID()); // a double-click or retry places one order
-  const total = cart.lines.reduce((n, l) => n + l.price * l.quantity, 0);
-  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true); setError(''); setErrors({});
-    try {
-      const { notes, ...customer } = form;
-      const order = await api<{ number: number; total: number }>('/storefront/orders', {
-        method: 'POST', headers: { 'Idempotency-Key': key },
-        body: JSON.stringify({ items: cart.lines.map((l) => ({ variant_id: l.variant_id, quantity: l.quantity })), customer, notes }),
-      });
-      setPlaced(order); cart.clear(); setKey(crypto.randomUUID());
-    } catch (err) {
-      if (err instanceof ApiError && err.fields) {
-        setErrors(Object.fromEntries(Object.entries(err.fields).map(([k, m]) => [k.replace('customer.', ''), m])));
-        setError(t.checkFields);
-      } else setError(err instanceof ApiError ? err.message : t.error);
-    } finally { setBusy(false); }
-  }
-
-  if (placed) return (
-    <div className={`${wrap} max-w-xl pt-16 text-center`}>
-      <h1 className="font-t-heading text-3xl font-bold">{t.thanks}</h1>
-      <dl className="mx-auto mt-6 grid max-w-xs grid-cols-2 border-y border-t-border py-4 text-left">
-        <dt className="text-t-soft">{t.orderNumber}</dt><dd className="text-right font-semibold tabular-nums">#{placed.number}</dd>
-        <dt className="text-t-soft">{t.total}</dt><dd className="text-right font-semibold tabular-nums">{formatMoney(placed.total, store.currency)}</dd>
-      </dl>
-      <p className="mt-4 text-t-soft">{t.weWillCall} {t.cod}</p>
-      <Link to="/products" className={`${button} mt-8`}>{t.continueShopping}</Link>
-    </div>
-  );
-  if (!cart.lines.length) return (
-    <div className={`${wrap} pt-12`}>
-      <h1 className="font-t-heading text-4xl font-bold">{t.cart}</h1>
-      <p className="mt-4 text-lg text-t-soft">{t.emptyCart}</p>
-      <Link to="/products" className={`${button} mt-6`}>{t.continueShopping}</Link>
-    </div>
-  );
-
-  const field = (k: keyof typeof form, label: string, type = 'text', autoComplete?: string) => (
-    <label className="block text-sm">
-      <span className="font-medium">{label}</span>
-      {k === 'address' || k === 'notes'
-        ? <textarea rows={2} value={form[k]} onChange={set(k)} aria-invalid={!!errors[k]} autoComplete={autoComplete} className="mt-1 w-full rounded-t border border-t-border bg-t-card px-3 py-2 text-t-text" />
-        : <input type={type} value={form[k]} onChange={set(k)} aria-invalid={!!errors[k]} autoComplete={autoComplete} className="mt-1 h-11 w-full rounded-t border border-t-border bg-t-card px-3 text-t-text" />}
-      {errors[k] && <span className="mt-1 block text-xs text-red-700">{errors[k]}</span>}
-    </label>
-  );
-  return (
-    <div className={`${wrap} pt-10`}>
-      <h1 className="font-t-heading text-4xl font-bold">{t.cart}</h1>
-      <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1fr)_400px]">
-        <ul className="divide-y divide-t-border border-y border-t-border">
-          {cart.lines.map((l) => (
-            <li key={l.variant_id} className="flex items-center gap-4 py-4">
-              <div className="h-20 w-16 shrink-0 overflow-hidden rounded-t bg-t-card">{l.image && <img src={l.image} alt="" className="size-full object-cover" />}</div>
-              <div className="min-w-0 flex-1">
-                <Link to={`/products/${l.product_id}`} className="font-medium hover:underline">{l.name}</Link>
-                {l.option && <p className="text-sm text-t-soft">{l.option}</p>}
-                <p className="text-sm">{formatMoney(l.price, store.currency)}</p>
-              </div>
-              <label className="text-xs"><span className="sr-only">{t.quantity}</span>
-                <input type="number" min={1} max={20} value={l.quantity} onChange={(e) => cart.setQty(l.variant_id, Number(e.target.value) || 1)} className="h-10 w-16 rounded-t border border-t-border bg-t-bg px-2 text-t-text" />
-              </label>
-              <button className="text-sm underline" onClick={() => cart.setQty(l.variant_id, 0)}>{t.remove}</button>
-            </li>
-          ))}
-          <li className="flex justify-between py-4 text-lg font-semibold"><span>{t.total}</span><span className="tabular-nums">{formatMoney(total, store.currency)}</span></li>
-        </ul>
-        <form onSubmit={submit} className="h-fit space-y-4 rounded-t bg-t-card p-6 ring-1 ring-t-border ring-inset" noValidate>
-          <h2 className="font-t-heading text-xl font-bold">{t.yourDetails}</h2>
-          {error && <p role="alert" className="rounded-t border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-          {field('name', t.name, 'text', 'name')}
-          {field('phone', t.phone, 'tel', 'tel')}
-          {field('email', t.emailOptional, 'email', 'email')}
-          {field('address', t.deliveryAddress, 'text', 'street-address')}
-          {field('notes', t.notes)}
-          <p className="text-sm text-t-soft">{t.cod}</p>
-          <button type="submit" disabled={busy} className={`${button} w-full`}>{busy ? t.placing : `${t.placeOrder}, ${formatMoney(total, store.currency)}`}</button>
-        </form>
-      </div>
-    </div>
   );
 }

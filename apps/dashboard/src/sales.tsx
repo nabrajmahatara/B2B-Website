@@ -7,18 +7,21 @@ import { api, ApiError, send } from './api';
 import { can, PageTitle, useAuth } from './main';
 
 export type FoundVariant = { id: string; product_id: string; product_name: string; sku: string; barcode?: string; size?: string; color?: string; selling_price: number; cost_price?: number; quantity: number };
-type OrderItem = { id: string; name: string; sku: string; quantity: number; unit_price: number; line_total: number };
+type OrderItem = { id: string; name: string; sku: string; quantity: number; unit_price: number; line_total: number; note?: string };
 type Customer = { id: string; name: string; phone?: string; email?: string };
 type Order = {
   id: string; number: number; channel: 'web' | 'pos'; status: OrderStatus; total: number; payment_method: string; notes: string; created_at: string;
   contact?: { name?: string; phone?: string; email?: string; address?: string }; customer?: Customer | null; customer_id?: string;
   items?: OrderItem[]; history?: { status: string; at: string }[];
+  order_type?: 'delivery' | 'takeaway' | 'dine_in'; table?: string; bank_reference?: string;
 };
 
 export const errMsg = (e: unknown) => (e instanceof ApiError ? e.message : e ? 'Could not reach the server' : '');
 export const optionLabel = (v: { size?: string; color?: string }) => [v.size, v.color].filter(Boolean).join(' / ');
-const STATUS_TONE: Record<OrderStatus, 'neutral' | 'green' | 'amber' | 'red'> = { new: 'amber', paid: 'green', packed: 'neutral', delivered: 'green', cancelled: 'red', refunded: 'red' };
-export const StatusBadge = ({ status }: { status: string }) => <Badge tone={STATUS_TONE[status as OrderStatus] ?? 'neutral'}>{status.replace('_', ' ')}</Badge>;
+const STATUS_TONE: Record<OrderStatus, 'neutral' | 'green' | 'amber' | 'red'> = { pending_payment: 'neutral', new: 'amber', paid: 'green', packed: 'neutral', delivered: 'green', cancelled: 'red', refunded: 'red' };
+export const statusLabel = (s: string) => (s === 'pending_payment' ? 'awaiting payment' : s);
+export const StatusBadge = ({ status }: { status: string }) => <Badge tone={STATUS_TONE[status as OrderStatus] ?? 'neutral'}>{statusLabel(status)}</Badge>;
+const ORDER_TYPE_LABEL = { delivery: 'Delivery', takeaway: 'Takeaway', dine_in: 'Dine-in' } as const;
 const payLabel = (m: string) => ({ cash: 'Cash', card: 'Card', esewa: 'eSewa', khalti: 'Khalti', bank_transfer: 'Bank transfer', cod: 'Cash on delivery' })[m] ?? m;
 
 /** Scan a barcode/SKU (Enter) or type to search by name; calls onPick with the variant. */
@@ -227,7 +230,7 @@ export function Orders() {
         </form>
         <label htmlFor="ostatus" className="sr-only">Status</label>
         <Select id="ostatus" className="w-auto" value={status} onChange={(e) => update({ status: e.target.value, page: '' })}>
-          <option value="">All statuses</option>{ORDER_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+          <option value="">All statuses</option>{ORDER_STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
         </Select>
         <label htmlFor="ochannel" className="sr-only">Channel</label>
         <Select id="ochannel" className="w-auto" value={channel} onChange={(e) => update({ channel: e.target.value, page: '' })}>
@@ -246,7 +249,7 @@ export function Orders() {
                   <td className="p-3"><Link className="font-medium underline-offset-2 hover:underline" to={`/orders/${o.id}`}>#{o.number}</Link></td>
                   <td>{new Date(o.created_at).toLocaleDateString()}</td>
                   <td>{o.contact?.name ?? '—'}</td>
-                  <td>{o.channel === 'web' ? 'Website' : 'In shop'}</td>
+                  <td>{o.channel === 'web' ? `Website${o.order_type && o.order_type !== 'delivery' ? `, ${ORDER_TYPE_LABEL[o.order_type].toLowerCase()}` : ''}` : 'In shop'}</td>
                   <td className="text-right tabular-nums">{formatMoney(o.total, store.currency)}</td>
                   <td className="p-3"><StatusBadge status={o.status} /></td>
                 </tr>
@@ -279,7 +282,7 @@ export function OrderDetail() {
   if (q.isError) return <Alert>{errMsg(q.error)}</Alert>;
   const o = q.data;
   const next = can(user, 'owner', 'manager') ? ORDER_TRANSITIONS[o.status] : [];
-  const actionLabel: Record<OrderStatus, string> = { new: 'New', paid: 'Mark paid', packed: 'Mark packed', delivered: 'Mark delivered', cancelled: 'Cancel order', refunded: 'Refund' };
+  const actionLabel: Record<OrderStatus, string> = { pending_payment: 'Awaiting payment', new: 'New', paid: o.status === 'pending_payment' ? 'Payment received' : 'Mark paid', packed: 'Mark packed', delivered: 'Mark delivered', cancelled: 'Cancel order', refunded: 'Refund' };
   return (
     <>
       <PageTitle title={`Order #${o.number}`}><StatusBadge status={o.status} /></PageTitle>
@@ -292,11 +295,18 @@ export function OrderDetail() {
             <thead className="text-left text-xs text-ink/60"><tr><th className="py-1 font-medium">Item</th><th className="text-right font-medium">Qty</th><th className="text-right font-medium">Price</th><th className="text-right font-medium">Amount</th></tr></thead>
             <tbody>
               {o.items?.map((i) => (
-                <tr key={i.id} className="border-t border-line"><td className="py-2">{i.name}<span className="block text-xs text-ink/50">{i.sku}</span></td><td className="text-right tabular-nums">{i.quantity}</td><td className="text-right tabular-nums">{formatMoney(i.unit_price, store.currency)}</td><td className="text-right tabular-nums">{formatMoney(i.line_total, store.currency)}</td></tr>
+                <tr key={i.id} className="border-t border-line"><td className="py-2">{i.name}{i.note && <span className="block font-medium">Note: {i.note}</span>}<span className="block text-xs text-ink/50">{i.sku}</span></td><td className="text-right tabular-nums">{i.quantity}</td><td className="text-right tabular-nums">{formatMoney(i.unit_price, store.currency)}</td><td className="text-right tabular-nums">{formatMoney(i.line_total, store.currency)}</td></tr>
               ))}
             </tbody>
             <tfoot><tr className="border-t border-line font-semibold"><td className="pt-2" colSpan={3}>Total</td><td className="pt-2 text-right tabular-nums">{formatMoney(o.total, store.currency)}</td></tr></tfoot>
           </table>
+          {o.status === 'pending_payment' && (
+            <p className="mt-4 border-l-2 border-line pl-3 text-sm text-ink/70 print:hidden">
+              {o.payment_method === 'bank_transfer'
+                ? `Waiting for a bank transfer${o.bank_reference ? ` (customer's reference: ${o.bank_reference})` : ''}. Press Payment received once it shows in your account.`
+                : `Waiting for ${payLabel(o.payment_method)} to confirm the payment. This updates by itself; the order is cancelled and restocked if it is never paid.`}
+            </p>
+          )}
           {next.length > 0 && (
             <div className="mt-5 flex flex-wrap gap-2 print:hidden">
               {next.map((s) => (
@@ -310,7 +320,9 @@ export function OrderDetail() {
         </Card>
         <div className="space-y-4">
           <Card className="space-y-1 p-4 text-sm">
-            <p className="font-medium">{o.channel === 'web' ? 'Website order' : 'In-shop sale'}, {payLabel(o.payment_method)}</p>
+            <p className="font-medium">{o.channel === 'web' ? 'Website order' : 'In-shop sale'}, {o.payment_method === 'cod' && o.order_type && o.order_type !== 'delivery' ? 'pay at the counter' : payLabel(o.payment_method)}</p>
+            {o.channel === 'web' && o.order_type && <p className="font-medium">{ORDER_TYPE_LABEL[o.order_type]}{o.table ? `, table ${o.table}` : ''}</p>}
+            {o.bank_reference && <p>Transfer reference: {o.bank_reference}</p>}
             {o.contact?.name && <p>{o.contact.name}</p>}
             {o.contact?.phone && <p><a className="underline" href={`tel:${o.contact.phone}`}>{o.contact.phone}</a></p>}
             {o.contact?.email && <p>{o.contact.email}</p>}
@@ -320,7 +332,7 @@ export function OrderDetail() {
           </Card>
           <Card className="p-4 text-sm">
             <p className="mb-2 font-medium">History</p>
-            <ol className="space-y-1">{o.history?.map((h, i) => <li key={i} className="flex justify-between gap-2"><span className="capitalize">{h.status}</span><span className="text-ink/60">{new Date(h.at).toLocaleString()}</span></li>)}</ol>
+            <ol className="space-y-1">{o.history?.map((h, i) => <li key={i} className="flex justify-between gap-2"><span className="capitalize">{statusLabel(h.status)}</span><span className="text-ink/60">{new Date(h.at).toLocaleString()}</span></li>)}</ol>
           </Card>
           <Button variant="secondary" className="w-full print:hidden" onClick={() => print()}>Print</Button>
         </div>

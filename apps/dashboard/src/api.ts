@@ -1,3 +1,5 @@
+import type { OrderType, StorefrontLayout } from '@platform/shared';
+
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public fields?: Record<string, string>, public details?: Record<string, unknown>) { super(message); }
 }
@@ -6,6 +8,7 @@ export type User = { id: string; name: string; email: string; role: 'owner' | 'm
 export type Store = {
   id: string; name: string; subdomain: string; status: string; trial_ends_at: string; currency: string; timezone: string;
   default_locale: 'en' | 'ne'; about: string; contact: { email: string; phone: string; address: string };
+  business_type: string; storefront_layout: StorefrontLayout | null; layout: StorefrontLayout; order_types: OrderType[];
 };
 export type Session = { access_token: string; user: User; store: Store };
 
