@@ -349,7 +349,7 @@ function History({ variantId }: { variantId: string }) {
   if (q.isPending) return <p className="mt-3 text-sm text-ink/60">Loading…</p>;
   if (!q.data?.items.length) return <p className="mt-3 text-sm text-ink/60">No stock changes yet.</p>;
   return (
-    <table className="mt-3 w-full text-sm">
+    <table className="stack mt-3 w-full text-sm">
       <caption className="sr-only">Stock history</caption>
       <thead className="text-left text-xs text-ink/60"><tr><th className="py-1 font-medium">When</th><th className="font-medium">Reason</th><th className="text-right font-medium">Change</th><th className="text-right font-medium">Count</th><th className="pl-4 font-medium">Note</th></tr></thead>
       <tbody>
@@ -357,8 +357,8 @@ function History({ variantId }: { variantId: string }) {
           <tr key={m.id} className="border-t border-line">
             <td className="py-1.5">{new Date(m.created_at).toLocaleString()}</td>
             <td className="capitalize">{m.reason}</td>
-            <td className={`text-right tabular-nums ${m.delta < 0 ? 'text-red-700' : 'text-emerald-700'}`}>{m.delta > 0 ? `+${m.delta}` : m.delta}</td>
-            <td className="text-right tabular-nums">{m.quantity_before} → {m.quantity_after}</td>
+            <td className={`text-right tabular-nums ${m.delta < 0 ? 'text-red-700' : 'text-emerald-700'}`} data-label="Change">{m.delta > 0 ? `+${m.delta}` : m.delta}</td>
+            <td className="text-right tabular-nums" data-label="Count">{m.quantity_before} → {m.quantity_after}</td>
             <td className="pl-4 text-ink/70">{m.note}</td>
           </tr>
         ))}

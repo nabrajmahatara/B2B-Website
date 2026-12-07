@@ -39,6 +39,12 @@ Other API scripts (`pnpm --filter @platform/api <script>`): `backup:run`, `backu
 
 Tests: `pnpm test` (uses an in-memory MongoDB; covers tenant isolation, stock concurrency, concurrent last-unit sales and purchase-order receipts, idempotency, order expiry, roles, refresh-token reuse, theme rules, reports).
 
+End-to-end tests: `pnpm e2e` drives the real apps in a browser against the Docker MongoDB and Redis. It covers signup, checkout with cash on delivery, bank transfer (staff press Payment received) and eSewa, the theme editor, and a platform admin suspending and reactivating a store.
+- Uses the running `pnpm dev` servers, or starts them itself.
+- Each run prepares a test admin (`e2e-admin@platform.test`), clears the signup and admin-login rate limits, and creates fresh `e2e-*` stores in the development database. Never point it at production; the prepare script refuses to run there.
+- eSewa's page is stood in for (its sandbox has a captcha); the test checks the signed request we send and the cancel-and-retry path. Khalti is not covered (needs a real Khalti test key).
+- Browser: set `E2E_BROWSER_CHANNEL=msedge` (or `chrome`) to use an installed browser, or install Playwright's Chromium once with `pnpm --filter @platform/e2e exec playwright install chromium`.
+
 ## Environment (`apps/api/.env`)
 
 | Variable | Default | Notes |

@@ -18,3 +18,18 @@
   --font-t-heading: var(--t-font-heading);
   --font-t-body: var(--t-font-body);
 }
+
+/* On a phone, a table marked .stack shows each row as a small card instead of scrolling sideways.
+   The header row stays for screen readers. A cell with data-label shows its column name beside the value. */
+@media (max-width: 639.98px) {
+  table.stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  table.stack, table.stack tbody, table.stack tfoot { display: block; }
+  table.stack { white-space: normal; }
+  /* Short values flow side by side; the first cell (what the row is) and labelled figures get their own line. */
+  table.stack tr { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.75rem; row-gap: 0.25rem; padding: 0.75rem 1rem; }
+  table.stack td, table.stack th[scope="row"] { display: block; padding: 0 !important; text-align: left !important; }
+  table.stack td:first-child { flex-basis: 100%; font-weight: 500; }
+  table.stack td[data-label] { flex-basis: 100%; display: flex; justify-content: space-between; gap: 1rem; text-align: right !important; }
+  table.stack td[data-label]::before { content: attr(data-label); color: color-mix(in srgb, currentColor 60%, transparent); text-align: left; }
+  table.stack td:empty { display: none; }
+}

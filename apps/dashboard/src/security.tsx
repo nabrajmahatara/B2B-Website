@@ -157,7 +157,7 @@ export function Activity() {
       <p className="-mt-3 mb-5 max-w-2xl text-sm text-ink/70">Price changes, stock adjustments, staff, theme, settings and billing changes, and who made them.</p>
       {q.isError && <Alert>{errMsg(q.error)}</Alert>}
       <Card className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="stack w-full text-sm">
           <thead className="border-b border-line text-left text-xs text-ink/60"><tr><th className="p-3 font-medium">When</th><th className="font-medium">Who</th><th className="p-3 font-medium">What</th></tr></thead>
           <tbody>
             {q.data?.items.map((e) => (

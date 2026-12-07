@@ -49,7 +49,7 @@ export function Staff() {
       </Card>
       {change.isError && <div className="mb-3"><Alert>{errMsg(change.error)}</Alert></div>}
       <Card className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="stack w-full text-sm">
           <thead className="border-b border-line text-left text-xs text-ink/60"><tr><th className="p-3 font-medium">Name</th><th className="font-medium">Role</th><th className="font-medium">Status</th><th className="p-3" /></tr></thead>
           <tbody>
             {q.data?.items.map((m) => (

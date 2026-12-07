@@ -8,7 +8,8 @@
     "build": "turbo run build",
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
-    "seed": "pnpm --filter @platform/api seed"
+    "seed": "pnpm --filter @platform/api seed",
+    "e2e": "pnpm --filter @platform/e2e e2e"
   },
   "devDependencies": {
     "turbo": "^2.11.13",

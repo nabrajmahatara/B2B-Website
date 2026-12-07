@@ -8,6 +8,7 @@
     "start": "tsx src/server.ts",
     "seed": "tsx scripts/seed.ts",
     "admin:create": "tsx scripts/create-admin.ts",
+    "e2e:prepare": "tsx scripts/e2e-prepare.ts",
     "backup:run": "tsx scripts/backup.ts",
     "backup:restore": "tsx scripts/restore-store.ts",
     "mysql:schema": "tsx scripts/mysql-schema.ts",

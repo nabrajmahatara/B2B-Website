@@ -241,7 +241,7 @@ export function Orders() {
       <Card className="overflow-x-auto">
         {q.data && !q.data.items.length && <p className="p-6 text-sm text-ink/60">No orders yet.</p>}
         {!!q.data?.items.length && (
-          <table className="w-full text-sm">
+          <table className="stack w-full text-sm">
             <thead className="border-b border-line text-left text-xs text-ink/60"><tr><th className="p-3 font-medium">Order</th><th className="font-medium">Date</th><th className="font-medium">Customer</th><th className="font-medium">Channel</th><th className="text-right font-medium">Total</th><th className="p-3 font-medium">Status</th></tr></thead>
             <tbody>
               {q.data.items.map((o) => (
@@ -250,7 +250,7 @@ export function Orders() {
                   <td>{new Date(o.created_at).toLocaleDateString()}</td>
                   <td>{o.contact?.name ?? '—'}</td>
                   <td>{o.channel === 'web' ? `Website${o.order_type && o.order_type !== 'delivery' ? `, ${ORDER_TYPE_LABEL[o.order_type].toLowerCase()}` : ''}` : 'In shop'}</td>
-                  <td className="text-right tabular-nums">{formatMoney(o.total, store.currency)}</td>
+                  <td className="text-right tabular-nums" data-label="Total">{formatMoney(o.total, store.currency)}</td>
                   <td className="p-3"><StatusBadge status={o.status} /></td>
                 </tr>
               ))}

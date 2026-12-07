@@ -80,20 +80,20 @@ export function Reports() {
 
       <Section title={`Sales by ${period}`} action={<ExportButton report="sales" params={{ ...range, period }} />}>
         {!sales.data?.items.length ? <p className="p-4 text-sm text-ink/60">No sales in this period.</p> : (
-          <table className="w-full text-sm">
+          <table className="stack w-full text-sm">
             <thead className="text-left text-xs text-ink/60"><tr><th className="p-3 font-medium">Period</th><th className="font-medium">Sales</th><th className="text-right font-medium">Orders</th><th className="text-right font-medium">Units</th><th className="p-3 text-right font-medium">Profit</th></tr></thead>
             <tbody>
               {sales.data.items.map((r) => (
                 <tr key={r.period_start} className="border-t border-line">
                   <td className="p-3 whitespace-nowrap">{fmtPeriod(r.period_start)}</td>
-                  <td className="w-1/2 pr-4">
-                    <div className="flex items-center gap-2">
+                  <td className="w-1/2 pr-4" data-label="Sales">
+                    <div className="flex flex-1 items-center justify-end gap-2">
                       <div className="h-2 rounded-full bg-accent" style={{ width: `${(r.revenue / maxRevenue) * 100}%` }} aria-hidden="true" />
                       <span className="shrink-0 tabular-nums">{m(r.revenue)}</span>
                     </div>
                   </td>
-                  <td className="text-right tabular-nums">{r.orders}</td><td className="text-right tabular-nums">{r.units}</td>
-                  <td className="p-3 text-right tabular-nums">{m(r.profit)}</td>
+                  <td className="text-right tabular-nums" data-label="Orders">{r.orders}</td><td className="text-right tabular-nums" data-label="Units">{r.units}</td>
+                  <td className="p-3 text-right tabular-nums" data-label="Profit">{m(r.profit)}</td>
                 </tr>
               ))}
             </tbody>
@@ -104,22 +104,22 @@ export function Reports() {
       <div className="grid gap-5 lg:grid-cols-2">
         <Section title="Best sellers" action={<ExportButton report="best_sellers" params={range} />}>
           {!best.data?.items.length ? <p className="p-4 text-sm text-ink/60">No sales in this period.</p> : (
-            <table className="w-full text-sm">
+            <table className="stack w-full text-sm">
               <thead className="text-left text-xs text-ink/60"><tr><th className="p-3 font-medium">Item</th><th className="text-right font-medium">Units</th><th className="text-right font-medium">Sales</th><th className="p-3 text-right font-medium">Profit</th></tr></thead>
               <tbody>{best.data.items.map((r) => (
-                <tr key={r.variant_id} className="border-t border-line"><td className="p-3">{r.name}<span className="block text-xs text-ink/50">{r.sku}</span></td><td className="text-right tabular-nums">{r.units}</td><td className="text-right tabular-nums">{m(r.revenue)}</td><td className="p-3 text-right tabular-nums">{m(r.profit)}</td></tr>
+                <tr key={r.variant_id} className="border-t border-line"><td className="p-3">{r.name}<span className="block text-xs text-ink/50">{r.sku}</span></td><td className="text-right tabular-nums" data-label="Units">{r.units}</td><td className="text-right tabular-nums" data-label="Sales">{m(r.revenue)}</td><td className="p-3 text-right tabular-nums" data-label="Profit">{m(r.profit)}</td></tr>
               ))}</tbody>
             </table>
           )}
         </Section>
         <Section title="Low stock" action={<ExportButton report="low_stock" params={{}} />}>
           {!low.data?.items.length ? <p className="p-4 text-sm text-ink/60">Nothing is running low.</p> : (
-            <table className="w-full text-sm">
+            <table className="stack w-full text-sm">
               <thead className="text-left text-xs text-ink/60"><tr><th className="p-3 font-medium">Item</th><th className="text-right font-medium">In stock</th><th className="p-3 text-right font-medium">Alert at</th></tr></thead>
               <tbody>{low.data.items.map((r) => (
                 <tr key={r.variant_id} className="border-t border-line">
                   <td className="p-3"><Link className="hover:underline" to={`/products/${r.product_id}`}>{r.name}</Link>{r.option && <span className="text-ink/60">, {r.option}</span>}<span className="block text-xs text-ink/50">{r.sku}</span></td>
-                  <td className={`text-right tabular-nums ${r.quantity === 0 ? 'font-semibold text-red-700' : ''}`}>{r.quantity}</td><td className="p-3 text-right tabular-nums">{r.low_stock_level}</td>
+                  <td className={`text-right tabular-nums ${r.quantity === 0 ? 'font-semibold text-red-700' : ''}`} data-label="In stock">{r.quantity}</td><td className="p-3 text-right tabular-nums" data-label="Alert at">{r.low_stock_level}</td>
                 </tr>
               ))}</tbody>
             </table>

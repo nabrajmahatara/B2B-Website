@@ -36,14 +36,14 @@ export function Customers() {
       <Card className="overflow-x-auto">
         {q.data && !q.data.items.length && <p className="p-6 text-sm text-ink/60">No customers found.</p>}
         {!!q.data?.items.length && (
-          <table className="w-full text-sm">
+          <table className="stack w-full text-sm">
             <thead className="border-b border-line text-left text-xs text-ink/60"><tr><th className="p-3 font-medium">Name</th><th className="font-medium">Phone</th><th className="font-medium">Email</th><th className="p-3 font-medium">Birthday</th></tr></thead>
             <tbody>
               {q.data.items.map((c) => (
                 <tr key={c.id} className="border-b border-line last:border-0 hover:bg-paper">
                   <td className="p-3"><Link to={`/customers/${c.id}`} className="font-medium hover:underline">{c.name}</Link></td>
-                  <td>{c.phone ?? '—'}</td><td>{c.email ?? '—'}</td>
-                  <td className="p-3">{c.date_of_birth ? new Date(`${c.date_of_birth}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '—'}</td>
+                  <td data-label="Phone">{c.phone ?? '—'}</td><td data-label="Email" className="break-all">{c.email ?? '—'}</td>
+                  <td className="p-3" data-label="Birthday">{c.date_of_birth ? new Date(`${c.date_of_birth}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '—'}</td>
                 </tr>
               ))}
             </tbody>
@@ -115,7 +115,7 @@ export function CustomerDetailPage() {
       <Card className="overflow-x-auto">
         <h2 className="border-b border-line p-3 font-semibold">Purchase history</h2>
         {!c.orders.items.length ? <p className="p-4 text-sm text-ink/60">No orders yet.</p> : (
-          <table className="w-full text-sm">
+          <table className="stack w-full text-sm">
             <tbody>
               {c.orders.items.map((o) => (
                 <tr key={o.id} className="border-b border-line last:border-0">

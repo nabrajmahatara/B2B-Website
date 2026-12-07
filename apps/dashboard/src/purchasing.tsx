@@ -29,12 +29,12 @@ export function Suppliers() {
       <Card className="overflow-x-auto">
         {q.data && !q.data.items.length && <p className="p-6 text-sm text-ink/60">No suppliers yet.</p>}
         {!!q.data?.items.length && (
-          <table className="w-full text-sm">
+          <table className="stack w-full text-sm">
             <thead className="border-b border-line text-left text-xs text-ink/60"><tr><th className="p-3 font-medium">Name</th><th className="font-medium">Contact</th><th className="font-medium">Phone</th><th className="font-medium">Email</th><th /></tr></thead>
             <tbody>
               {q.data.items.map((s) => (
                 <tr key={s.id} className="border-b border-line last:border-0">
-                  <td className="p-3 font-medium">{s.name}</td><td>{s.contact_name || '—'}</td><td>{s.phone || '—'}</td><td>{s.email || '—'}</td>
+                  <td className="p-3 font-medium">{s.name}</td><td data-label="Contact">{s.contact_name || '—'}</td><td data-label="Phone">{s.phone || '—'}</td><td data-label="Email" className="break-all">{s.email || '—'}</td>
                   <td className="p-2 text-right"><Button variant="ghost" onClick={() => setEditing(s)}>Edit</Button></td>
                 </tr>
               ))}
@@ -87,14 +87,14 @@ export function PurchaseOrders() {
       <Card className="overflow-x-auto">
         {q.data && !q.data.items.length && <p className="p-6 text-sm text-ink/60">No purchase orders yet.</p>}
         {!!q.data?.items.length && (
-          <table className="w-full text-sm">
+          <table className="stack w-full text-sm">
             <thead className="border-b border-line text-left text-xs text-ink/60"><tr><th className="p-3 font-medium">PO</th><th className="font-medium">Supplier</th><th className="font-medium">Date</th><th className="text-right font-medium">Cost</th><th className="p-3 font-medium">Status</th></tr></thead>
             <tbody>
               {q.data.items.map((po) => (
                 <tr key={po.id} className="border-b border-line last:border-0 hover:bg-paper">
                   <td className="p-3"><Link to={`/purchase-orders/${po.id}`} className="font-medium hover:underline">PO #{po.number}</Link></td>
                   <td>{po.supplier_name}</td><td>{new Date(po.created_at).toLocaleDateString()}</td>
-                  <td className="text-right tabular-nums">{formatMoney(po.total_cost, store.currency)}</td><td className="p-3"><PoBadge status={po.status} /></td>
+                  <td className="text-right tabular-nums" data-label="Cost">{formatMoney(po.total_cost, store.currency)}</td><td className="p-3"><PoBadge status={po.status} /></td>
                 </tr>
               ))}
             </tbody>
@@ -212,7 +212,7 @@ export function PurchaseOrderDetail() {
         {po.notes && <p className="mt-2 whitespace-pre-line">{po.notes}</p>}
       </Card>
       <Card className="overflow-x-auto p-4">
-        <table className="w-full text-sm">
+        <table className="stack w-full text-sm">
           <caption className="sr-only">Items</caption>
           <thead className="text-left text-xs text-ink/60"><tr><th className="py-1 font-medium">Item</th><th className="text-right font-medium">Ordered</th><th className="text-right font-medium">Received</th><th className="text-right font-medium">Unit cost</th>{canReceive && <th className="pl-4 font-medium">Receive now</th>}</tr></thead>
           <tbody>
@@ -221,10 +221,10 @@ export function PurchaseOrderDetail() {
               return (
                 <tr key={i.id} className="border-t border-line">
                   <td className="py-2">{i.name}<span className="block text-xs text-ink/50">{i.sku}</span></td>
-                  <td className="text-right tabular-nums">{i.quantity_ordered}</td>
-                  <td className="text-right tabular-nums">{i.quantity_received}</td>
-                  <td className="text-right tabular-nums">{formatMoney(i.unit_cost, store.currency)}</td>
-                  {canReceive && <td className="pl-4">{left > 0 ? (
+                  <td className="text-right tabular-nums" data-label="Ordered">{i.quantity_ordered}</td>
+                  <td className="text-right tabular-nums" data-label="Received">{i.quantity_received}</td>
+                  <td className="text-right tabular-nums" data-label="Unit cost">{formatMoney(i.unit_cost, store.currency)}</td>
+                  {canReceive && <td className="pl-4" data-label="Receive now">{left > 0 ? (
                     <div className="flex items-center gap-2">
                       <Input aria-label={`Receive ${i.name}`} inputMode="numeric" className="w-20" placeholder="0" value={receiving[i.id] ?? ''} onChange={(e) => setReceiving({ ...receiving, [i.id]: e.target.value })} />
                       <button type="button" className="text-xs underline" onClick={() => setReceiving({ ...receiving, [i.id]: String(left) })}>All {left}</button>
