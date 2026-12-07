@@ -1,5 +1,6 @@
 // Data-access layer. Everything Mongo/Mongoose-specific lives in this file: routes only see the repositories
 // and plain objects with an `id`. Moving to MySQL means re-implementing this file, not the routes.
+import { AppError } from './errors.js';
 import mongoose, { Schema, type ClientSession, type Model } from 'mongoose';
 import { v7 as uuidv7 } from 'uuid';
 import { BILLING_INTERVALS, COLOR_KEYS, EFFECTS, FEATURES, FONTS, ORDER_STATUSES, PAYMENT_METHODS, PO_STATUSES, STOCK_REASONS, type BillingInterval, type OrderStatus, type PlanInput, type ThemeInput } from '@platform/shared';
@@ -423,8 +424,44 @@ export const ping = () => mongoose.connection.db!.admin().ping();
 
 // ---------- Transactions ----------
 export type Tx = ClientSession;
-/** Runs fn in a transaction, retrying on transient write conflicts. fn must not have side effects outside the DB. */
-export const transaction = <T>(fn: (tx: Tx) => Promise<T>): Promise<T> => mongoose.connection.transaction(fn);
+const TX_BUDGET_MS = 8_000;
+type MongoErr = { hasErrorLabel?: (l: string) => boolean; errorResponse?: { errorLabels?: string[] }; code?: number };
+// The driver does not always copy the server's labels into its label set (seen with WriteConflict), so read both.
+const hasLabel = (e: unknown, label: string) => {
+  const m = e as MongoErr | undefined;
+  return !!(m?.hasErrorLabel?.(label) || m?.errorResponse?.errorLabels?.includes(label) || (label === 'TransientTransactionError' && m?.code === 112));
+};
+/**
+ * Runs fn in a transaction, retrying on transient write conflicts. fn must not have side effects outside the DB.
+ * Retries back off with jitter: when many requests write the same document at once (a popular item's stock, the
+ * store's order counter), retrying immediately makes them collide again and again; spreading them out lets each finish.
+ */
+export async function transaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
+  const session = await mongoose.startSession();
+  const started = Date.now();
+  try {
+    for (let attempt = 1; ; attempt++) {
+      session.startTransaction();
+      try {
+        const result = await fn(session);
+        for (let c = 1; ; c++) {
+          try { await session.commitTransaction(); break; } catch (e) {
+            if (!hasLabel(e, 'UnknownTransactionCommitResult') || c >= 3) throw e;
+          }
+        }
+        return result;
+      } catch (e) {
+        if (session.inTransaction()) await session.abortTransaction().catch(() => {});
+        if (!hasLabel(e, 'TransientTransactionError')) throw e;
+        // Still colliding after the time budget: tell the person to try again rather than showing a server error.
+        if (Date.now() - started > TX_BUDGET_MS) throw new AppError(503, 'BUSY', 'The store is very busy right now. Please try again.');
+        await new Promise((r) => setTimeout(r, Math.random() * Math.min(250, 4 * 2 ** attempt)));
+      }
+    }
+  } finally {
+    await session.endSession();
+  }
+}
 
 // ---------- Entity types (what the rest of the app sees) ----------
 type Stamps = { id: string; created_at: Date; updated_at: Date };

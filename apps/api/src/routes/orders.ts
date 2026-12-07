@@ -31,6 +31,19 @@ export async function placeOrder(r: Repos, o: PlaceOrder): Promise<Order> {
   const qty = new Map<string, number>();
   for (const l of o.items) qty.set(l.variant_id, (qty.get(l.variant_id) ?? 0) + l.quantity);
 
+  // Quick refusal when stock is already short, without opening a transaction that would compete with real sales.
+  // Not the real check: the decrement inside the transaction is, so this can only refuse early, never oversell.
+  for (const v of await r.variants.byIds([...qty.keys()])) {
+    if (v.quantity < qty.get(v.id)!) {
+      const name = (await r.products.findById(v.product_id))?.name ?? 'this item';
+      throw new AppError(409, 'OUT_OF_STOCK', `Only ${v.quantity} left of ${name}`, { variant_id: v.id, available: v.quantity });
+    }
+  }
+
+  // The order number is taken before the transaction, as a single atomic increment: inside it, every sale in the store
+  // would write the same counter document and abort each other under load. A sale that then fails leaves a gap in
+  // the numbering, which is fine for order numbers (tax invoice numbers are gap-free; they are not made here).
+  const number = await r.counters.next('order');
   try {
     return await transaction(async (tx) => {
       const variants = await r.variants.byIds([...qty.keys()], tx);
@@ -61,7 +74,6 @@ export async function placeOrder(r: Repos, o: PlaceOrder): Promise<Order> {
         customerId = existing?.id ?? (await r.customers.insert({ name: o.contact.name, phone: o.contact.phone, email: o.contact.email || undefined }, tx)).id;
       }
 
-      const number = await r.counters.next('order', tx);
       const order = await r.orders.insert({
         number, channel: o.channel, status: o.status, customer_id: customerId, contact: o.contact, payment_method: o.payment_method,
         total: lines.reduce((s, l) => s + l.n * l.v.selling_price, 0), notes: o.notes, created_by: o.user_id,
