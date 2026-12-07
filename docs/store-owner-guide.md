@@ -38,7 +38,7 @@ Remove someone's access the day they leave. **Activity** shows who changed what.
 
 ## Your own domain
 
-On plans that include it, open **Store settings → Custom domain**, type your domain (for example `www.yourshop.com`) and add the two DNS records shown at your domain company. Press **Check** once they are added. It can take up to a day before the records are visible. HTTPS is set up for you.
+On plans that include it, open **Store settings → Your own web address**, type your domain (for example `www.yourshop.com`), press **Add domain** and add the two DNS records shown at your domain company. Press **Check** once they are added. It can take up to a day before the records are visible. HTTPS is set up for you.
 
 ## Paying for the platform
 
