@@ -1,6 +1,7 @@
-// Website checkout with each payment method the store offers (Khalti needs a real Khalti test key, so it is not here).
+// Website checkout with each payment method the store offers.
 import { expect, test, type Page } from '@playwright/test';
 import { ownerLogin, site, state } from '../helpers';
+import { KHALTI_MOCK_URL } from '../khalti-mock';
 
 async function fillCart(page: Page, product: string) {
   const { shop } = state();
@@ -66,4 +67,35 @@ test('eSewa: the customer is sent to eSewa with a signed request; cancelling the
   await page.goto(form!.get('failure_url')!);
   await expect(page.getByRole('heading', { name: 'The payment did not go through.' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Try paying again' })).toBeVisible();
+});
+
+test('Khalti: paying on Khalti confirms the order; cancelling there brings the customer back to try again', async ({ page }) => {
+  const { shop } = state();
+  const sent = async () => (await (await page.request.get(`${KHALTI_MOCK_URL}/_payments`)).json()) as { amount: number; authorization: string; status: string }[];
+  const before = (await sent()).length;
+  await fillCart(page, 'Dhaka Topi');
+  await page.getByLabel('Khalti').check();
+  const placed = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/api/v1/storefront/orders'));
+  await page.getByRole('button', { name: /Pay .*Khalti/ }).click();
+  await placed;
+  test.skip((await sent()).length === before,
+    'The running API is not pointed at the Khalti stand-in. Add KHALTI_BASE_URL=http://127.0.0.1:4010/api/v2 to apps/api/.env and restart the API.');
+
+  await expect(page.getByRole('heading', { name: 'Khalti test page' })).toBeVisible();
+  const [payment] = (await sent()).slice(-1);
+  expect(payment.amount).toBe(80000); // paisa: NPR 800, the topi
+  expect(payment.authorization).toBe('Key e2e-khalti-test-key'); // the store's own key, decrypted server-side
+  await page.getByRole('button', { name: 'Cancel payment' }).click();
+  await expect(page.getByRole('heading', { name: 'The payment did not go through.' })).toBeVisible();
+
+  // Try again from the same order, and pay this time: the API looks the payment up at Khalti before confirming.
+  await page.getByRole('button', { name: 'Try paying again' }).click();
+  await expect(page.getByRole('heading', { name: 'Khalti test page' })).toBeVisible();
+  await page.getByRole('button', { name: 'Pay with Khalti' }).click();
+  await expect(page.getByRole('heading', { name: 'Thank you! Your payment is confirmed.' })).toBeVisible();
+  const number = (await page.getByText(/^#\d+$/).textContent())!;
+
+  await ownerLogin(page, shop);
+  await page.goto(`${site(shop.subdomain)}/admin/orders`);
+  await expect(page.getByRole('row', { name: new RegExp(`${number}\\b`) })).toContainText('paid');
 });

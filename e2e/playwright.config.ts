@@ -2,7 +2,7 @@
 // Running dev servers are reused; otherwise Playwright starts them and stops them afterwards.
 import { defineConfig, devices } from '@playwright/test';
 
-const server = (command: string, url: string) => ({ command, url, cwd: '..', reuseExistingServer: true, timeout: 120_000 });
+const server = (command: string, url: string, env?: Record<string, string>) => ({ command, url, env, cwd: '..', reuseExistingServer: true, timeout: 120_000 });
 
 export default defineConfig({
   testDir: './tests',
@@ -23,7 +23,8 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   webServer: [
-    server('pnpm --filter @platform/api dev', 'http://127.0.0.1:4000/healthz'),
+    // When Playwright starts the API itself, Khalti goes to the suite's stand-in (khalti-mock.ts).
+    server('pnpm --filter @platform/api dev', 'http://127.0.0.1:4000/healthz', { KHALTI_BASE_URL: 'http://127.0.0.1:4010/api/v2' }),
     server('pnpm --filter @platform/web-store dev', 'http://localhost:5173'),
     server('pnpm --filter @platform/dashboard dev', 'http://localhost:5174'),
     server('pnpm --filter @platform/platform-admin dev', 'http://localhost:5175'),

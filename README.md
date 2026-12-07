@@ -41,8 +41,10 @@ Tests: `pnpm test` (uses an in-memory MongoDB; covers tenant isolation, stock co
 
 End-to-end tests: `pnpm e2e` drives the real apps in a browser against the Docker MongoDB and Redis. It covers signup, checkout with cash on delivery, bank transfer (staff press Payment received) and eSewa, the theme editor, and a platform admin suspending and reactivating a store.
 - Uses the running `pnpm dev` servers, or starts them itself.
-- Each run prepares a test admin (`e2e-admin@platform.test`), clears the signup and admin-login rate limits, and creates fresh `e2e-*` stores in the development database. Never point it at production; the prepare script refuses to run there.
-- eSewa's page is stood in for (its sandbox has a captcha); the test checks the signed request we send and the cancel-and-retry path. Khalti is not covered (needs a real Khalti test key).
+- Each run prepares a test admin (`e2e-admin@platform.test`), clears the signup and admin-login rate limits, and creates fresh `e2e-*` stores in the development database (the previous run's are deleted). Never point it at production; the prepare script refuses to run there.
+- eSewa's page is stood in for (its sandbox has a captcha); the test checks the signed request we send and the cancel-and-retry path.
+- Khalti is checked server to server, so the suite runs a small stand-in for Khalti's API on port 4010 (`e2e/khalti-mock.ts`). The API must send Khalti calls there: put `KHALTI_BASE_URL=http://127.0.0.1:4010/api/v2` in `apps/api/.env` and restart the API. (If Playwright starts the API itself, it sets this.) Without it the Khalti test is skipped and says why.
+- Each run first deletes the previous run's `e2e-*` stores, so only the latest run's stores stay for looking at failures. `pnpm --filter @platform/api e2e:cleanup` deletes them all; extra subdomains can be passed as arguments.
 - Browser: set `E2E_BROWSER_CHANNEL=msedge` (or `chrome`) to use an installed browser, or install Playwright's Chromium once with `pnpm --filter @platform/e2e exec playwright install chromium`.
 
 ## Environment (`apps/api/.env`)
