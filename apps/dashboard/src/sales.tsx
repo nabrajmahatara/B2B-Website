@@ -10,7 +10,7 @@ export type FoundVariant = { id: string; product_id: string; product_name: strin
 type OrderItem = { id: string; name: string; sku: string; quantity: number; unit_price: number; line_total: number; note?: string };
 type Customer = { id: string; name: string; phone?: string; email?: string };
 type Order = {
-  id: string; number: number; channel: 'web' | 'pos'; status: OrderStatus; total: number; payment_method: string; notes: string; created_at: string;
+  id: string; number: number; channel: 'web' | 'pos'; status: OrderStatus; total: number; discount?: number; discount_code?: string; payment_method: string; notes: string; created_at: string;
   contact?: { name?: string; phone?: string; email?: string; address?: string }; customer?: Customer | null; customer_id?: string;
   items?: OrderItem[]; history?: { status: string; at: string }[];
   order_type?: 'delivery' | 'takeaway' | 'dine_in'; table?: string; bank_reference?: string;
@@ -295,10 +295,10 @@ export function OrderDetail() {
             <thead className="text-left text-xs text-ink/60"><tr><th className="py-1 font-medium">Item</th><th className="text-right font-medium">Qty</th><th className="text-right font-medium">Price</th><th className="text-right font-medium">Amount</th></tr></thead>
             <tbody>
               {o.items?.map((i) => (
-                <tr key={i.id} className="border-t border-line"><td className="py-2">{i.name}{i.note && <span className="block font-medium">Note: {i.note}</span>}<span className="block text-xs text-ink/50">{i.sku}</span></td><td className="text-right tabular-nums">{i.quantity}</td><td className="text-right tabular-nums">{formatMoney(i.unit_price, store.currency)}</td><td className="text-right tabular-nums">{formatMoney(i.line_total, store.currency)}</td></tr>
+                <tr key={i.id} className="border-t border-line"><td className="py-2">{i.name}{i.note && <span className="block font-medium">Note: {i.note}</span>}<span className="block text-xs text-ink/50">{i.sku}</span></td><td className="text-right tabular-nums">{i.quantity}</td><td className="text-right tabular-nums">{formatMoney(i.unit_price, store.currency)}</td><td className="text-right tabular-nums">{formatMoney(i.quantity * i.unit_price, store.currency)}</td></tr>
               ))}
             </tbody>
-            <tfoot><tr className="border-t border-line font-semibold"><td className="pt-2" colSpan={3}>Total</td><td className="pt-2 text-right tabular-nums">{formatMoney(o.total, store.currency)}</td></tr></tfoot>
+            <tfoot>{!!o.discount && <tr className="border-t border-line"><td className="pt-2" colSpan={3}>Birthday discount ({o.discount_code})</td><td className="pt-2 text-right tabular-nums">−{formatMoney(o.discount, store.currency)}</td></tr>}<tr className="border-t border-line font-semibold"><td className="pt-2" colSpan={3}>Total</td><td className="pt-2 text-right tabular-nums">{formatMoney(o.total, store.currency)}</td></tr></tfoot>
           </table>
           {o.status === 'pending_payment' && (
             <p className="mt-4 border-l-2 border-line pl-3 text-sm text-ink/70 print:hidden">

@@ -49,6 +49,9 @@ Every collection becomes a table with the same name. `_id` becomes `id`. Nested 
 | `checkout.bank.account_name` | `checkout_bank_account_name` | VARCHAR(255) | yes |
 | `checkout.bank.account_number` | `checkout_bank_account_number` | VARCHAR(255) | yes |
 | `checkout.bank.note` | `checkout_bank_note` | VARCHAR(255) | yes |
+| `birthday.enabled` | `birthday_enabled` | TINYINT(1) | yes |
+| `birthday.code` | `birthday_code` | VARCHAR(255) | yes |
+| `birthday.percent` | `birthday_percent` | BIGINT | yes |
 | `created_at` | `created_at` | DATETIME(3) | yes |
 | `updated_at` | `updated_at` | DATETIME(3) | yes |
 
@@ -247,11 +250,15 @@ Indexes: KEY store_id_purchase_order_id_0 (store_id, purchase_order_id)
 | `email` | `email` | VARCHAR(255) | yes |
 | `date_of_birth` | `date_of_birth` | VARCHAR(255) | yes |
 | `notes` | `notes` | TEXT | yes |
+| `password_hash` | `password_hash` | TEXT | yes |
+| `reset_token_hash` | `reset_token_hash` | VARCHAR(255) | yes |
+| `reset_expires_at` | `reset_expires_at` | DATETIME(3) | yes |
+| `birthday_used_year` | `birthday_used_year` | BIGINT | yes |
 | `created_at` | `created_at` | DATETIME(3) | yes |
 | `updated_at` | `updated_at` | DATETIME(3) | yes |
 | `store_id` | `store_id` | VARCHAR(64) | no |
 
-Indexes: UNIQUE KEY store_id_phone_0 (store_id, phone); UNIQUE KEY store_id_email_1 (store_id, email); KEY store_id_created_at_2 (store_id, created_at DESC)
+Indexes: UNIQUE KEY store_id_phone_0 (store_id, phone); UNIQUE KEY store_id_email_1 (store_id, email); UNIQUE KEY reset_token_hash_2 (reset_token_hash); KEY store_id_created_at_3 (store_id, created_at DESC)
 
 ## orders
 
@@ -272,6 +279,8 @@ Indexes: UNIQUE KEY store_id_phone_0 (store_id, phone); UNIQUE KEY store_id_emai
 | `payment_ref` | `payment_ref` | VARCHAR(255) | yes |
 | `bank_reference` | `bank_reference` | VARCHAR(255) | yes |
 | `total` | `total` | BIGINT | no |
+| `discount` | `discount` | BIGINT | yes |
+| `discount_code` | `discount_code` | VARCHAR(255) | yes |
 | `notes` | `notes` | TEXT | yes |
 | `created_by` | `created_by` | VARCHAR(64) | yes |
 | `idempotency_key` | `idempotency_key` | VARCHAR(255) | yes |

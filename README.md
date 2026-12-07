@@ -96,8 +96,10 @@ The tenant comes from the Host header. Store routes need `Authorization: Bearer 
 | PATCH / DELETE | `/api/v1/themes/:id` | owner | Edit / delete (not the selected theme) |
 | POST | `/api/v1/themes/:id/duplicate`, `/themes/:id/activate` | owner | Copy / make live (or fallback) |
 | PUT | `/api/v1/themes/mode` | owner | `manual` or `automatic` |
-| POST | `/api/v1/storefront/orders` | visitors (10/hour/IP) | Checkout: `order_type` (delivery, takeaway, dine_in + `table`), `payment_method` (cod, esewa, khalti, bank_transfer), a `note` per item; prices from the database; `Idempotency-Key`. COD orders start `new`; others `pending_payment`, and eSewa/Khalti return a `redirect` to the gateway |
+| POST | `/api/v1/storefront/orders` | visitors (10/hour/IP) | Checkout: `order_type` (delivery, takeaway, dine_in + `table`), optional `discount_code` (the birthday code), `payment_method` (cod, esewa, khalti, bank_transfer), a `note` per item; prices from the database; `Idempotency-Key`. COD orders start `new`; others `pending_payment`, and eSewa/Khalti return a `redirect` to the gateway |
 | GET | `/api/v1/storefront/orders/:id` | visitors | The customer's own order (status, items, bank details while unpaid) |
+| POST | `/api/v1/storefront/account/signup`, `/login`, `/logout`, `/forgot-password`, `/reset-password` | visitors (rate-limited) | Customer accounts: an httpOnly session cookie scoped to `/api/v1/storefront`. Signing up with an email the store already has sends a set-password link instead of opening the account |
+| GET | `/api/v1/storefront/account` | logged-in customer (204 otherwise) | Name, email, recent orders, and today's birthday greeting with the store's code when it applies |
 | POST | `/api/v1/storefront/orders/:id/verify`, `/pay` | visitors | Gateway return: confirmed server-to-server with the store's gateway before the order becomes `paid` / start a new payment attempt |
 | GET | `/api/v1/products/export` | store users | Products and variants as CSV |
 | POST | `/api/v1/products/import` | owner, manager | CSV body (`text/csv`, 2 MB); runs as a background job, upserts by SKU |
@@ -132,6 +134,7 @@ The tenant comes from the Host header. Store routes need `Authorization: Bearer 
 | GET / PUT / DELETE | `/api/v1/store/domain` | owner | Custom domain and the DNS records to add |
 | POST | `/api/v1/store/domain/verify` | owner | Checks the TXT record |
 | PUT | `/api/v1/billing/details` | owner | Buyer name, address and PAN for invoices |
+| GET / PUT | `/api/v1/store/birthday` | owner | Birthday offer: `{ enabled, code, percent }` (1–50%). The code works only at checkout for the logged-in customer on their birthday, once a year, for accounts at least 30 days old; a cancelled order gives it back |
 | GET / PUT | `/api/v1/store/checkout` | owner | Website payment options: COD, eSewa (merchant code + secret), Khalti (secret), bank details. Secrets are write-only and stored encrypted |
 
 Platform admin API, only on `admin.<domain>`, with its own tokens (`Authorization: Bearer <admin token>`):

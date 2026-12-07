@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { BUSINESS_TYPES, layoutFor, ORDER_TYPES, STOREFRONT_LAYOUTS, type CheckoutSettingsInput, type OrderType, type StorefrontLayout } from '@platform/shared';
+import { BUSINESS_TYPES, layoutFor, ORDER_TYPES, STOREFRONT_LAYOUTS, type BirthdayOffer, type CheckoutSettingsInput, type OrderType, type StorefrontLayout } from '@platform/shared';
 import { Alert, Button, Card, Field, Input, Select } from '@platform/ui';
 import { api, ApiError, send, type Store } from './api';
 import { useAuth } from './main';
@@ -151,6 +151,43 @@ function PaymentsForm({ view }: { view: CheckoutView }) {
         )}
       </div>
       <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save payment options'}</Button>
+    </form>
+  );
+}
+
+/** Birthday offer: a discount code shown only to a logged-in customer on their birthday. */
+export function BirthdayCard() {
+  const q = useQuery({ queryKey: ['birthday-offer'], queryFn: () => api<BirthdayOffer>('/store/birthday') });
+  return (
+    <Card className="mt-5 max-w-2xl p-6">
+      <h2 className="font-semibold">Birthday offer</h2>
+      <p className="mt-1 text-sm text-ink/70">
+        Customers with a website account see a birthday greeting on their birthday. With the offer on, the greeting includes a discount code
+        that works only for them, once a year. Accounts newer than 30 days get the greeting but not the code.
+      </p>
+      {q.isError && <div className="mt-3"><Alert>{errMsg(q.error)}</Alert></div>}
+      {q.data && <BirthdayForm view={q.data} />}
+    </Card>
+  );
+}
+
+function BirthdayForm({ view }: { view: BirthdayOffer }) {
+  const qc = useQueryClient();
+  const [f, setF] = useState(view);
+  const save = useMutation({ mutationFn: () => send<BirthdayOffer>('PUT', '/store/birthday', f), onSuccess: (v) => { qc.setQueryData(['birthday-offer'], v); setF(v); } });
+  const fields = save.error instanceof ApiError ? save.error.fields ?? {} : {};
+  return (
+    <form className="mt-4 space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+      {save.isSuccess && <Alert tone="green">{save.data.enabled ? `Saved. Birthday customers get ${save.data.percent}% off with ${save.data.code}.` : 'Saved. Birthday customers get the greeting without a code.'}</Alert>}
+      {save.isError && <Alert>{errMsg(save.error)}</Alert>}
+      <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" className={box} checked={f.enabled} onChange={(e) => setF({ ...f, enabled: e.target.checked })} />Give a birthday discount</label>
+      {f.enabled && (
+        <div className="ml-6 grid gap-3 sm:grid-cols-2">
+          <Field label="Code" error={fields.code}>{(id) => <Input id={id} value={f.code} maxLength={20} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} />}</Field>
+          <Field label="Discount (%)" error={fields.percent}>{(id) => <Input id={id} type="number" min={1} max={50} value={f.percent} onChange={(e) => setF({ ...f, percent: Number(e.target.value) })} />}</Field>
+        </div>
+      )}
+      <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save birthday offer'}</Button>
     </form>
   );
 }

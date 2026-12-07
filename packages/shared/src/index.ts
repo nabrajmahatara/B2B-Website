@@ -320,6 +320,7 @@ export const webOrderSchema = z.object({
   table: text(20).default(''),
   payment_method: z.enum(CHECKOUT_METHODS).default('cod'),
   bank_reference: text(80).default(''),
+  discount_code: z.string().trim().toUpperCase().max(20).default(''),
   notes: text(500).default(''),
 }).superRefine((o, ctx) => {
   if (o.order_type === 'delivery' && o.customer.address.length < 5) ctx.addIssue({ code: 'custom', path: ['customer', 'address'], message: 'Enter the delivery address' });
@@ -336,6 +337,33 @@ export const checkoutSettingsSchema = z.object({
   if (c.bank.enabled && (!c.bank.bank_name || !c.bank.account_name || !c.bank.account_number)) ctx.addIssue({ code: 'custom', path: ['bank', 'account_number'], message: 'Enter the bank, account name and account number' });
 });
 export type CheckoutSettingsInput = z.infer<typeof checkoutSettingsSchema>;
+
+// ---------- Customer accounts and the birthday offer ----------
+const pastDate = z.union([z.literal(''), z.iso.date().refine((d) => d <= new Date().toISOString().slice(0, 10), 'Date of birth cannot be in the future')]);
+export const customerSignupSchema = z.object({
+  name: text(120, 1),
+  email: z.string().trim().toLowerCase().email().max(200),
+  password: z.string().min(10, 'Use at least 10 characters').max(200),
+  date_of_birth: pastDate.default(''),
+});
+/** A store's birthday offer: the code works only for a logged-in customer on their birthday (checked by the API). */
+export const birthdayOfferSchema = z.object({
+  enabled: z.boolean(),
+  code: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{3,20}$/, 'Use 3 to 20 letters, numbers or dashes'),
+  percent: z.number().int().min(1, 'At least 1%').max(50, 'At most 50%'),
+});
+export type BirthdayOffer = z.infer<typeof birthdayOfferSchema>;
+
+/** Is today (in the store's time zone) the birthday for a YYYY-MM-DD date of birth? 29 Feb counts on 28 Feb in other years. */
+export function isBirthday(dateOfBirth: string | undefined, timeZone: string, now = new Date()): boolean {
+  if (!dateOfBirth) return false;
+  const born = dateOfBirth.slice(5, 10);
+  const today = monthDayIn(timeZone, now);
+  if (born === today) return true;
+  const year = Number(new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric' }).format(now));
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  return born === '02-29' && today === '02-28' && !leap;
+}
 
 /** The UTC instant of local midnight on `date` (YYYY-MM-DD) in an IANA time zone. */
 export function startOfDayIn(date: string, timeZone: string): Date {

@@ -1,7 +1,7 @@
 import { audit, diff } from '../audit.js';
 import { Router } from 'express';
 import { z } from 'zod';
-import { BUSINESS_TYPES, checkoutSettingsSchema, ORDER_TYPES, STOREFRONT_LAYOUTS } from '@platform/shared';
+import { birthdayOfferSchema, BUSINESS_TYPES, checkoutSettingsSchema, ORDER_TYPES, STOREFRONT_LAYOUTS } from '@platform/shared';
 import { invalidateStore, requireRole } from '../auth.js';
 import { planFor, usage } from '../billing.js';
 import { auditLogs, stores, type Store } from '../db.js';
@@ -93,4 +93,21 @@ storeRouter.put('/checkout', requireRole('owner'), async (req, res) => {
   await audit(req, 'store.checkout_changed', `Website payment options: ${on(checkout) || 'none'}${keys.length ? ` (new ${keys.join(' and ')})` : ''}`, { target_type: 'store', target_id: store.id, changes: { methods: [on(old), on(checkout)] } });
   await invalidateStore(req.store!);
   res.json(checkoutView(store));
+});
+
+// ---------- Birthday offer (owner) ----------
+const birthdayView = (s: Store) => s.birthday ?? { enabled: false, code: 'BIRTHDAY', percent: 10 };
+
+storeRouter.get('/birthday', requireRole('owner'), async (req, res) => {
+  res.json(birthdayView((await stores.byId(req.store!.id))!));
+});
+
+storeRouter.put('/birthday', requireRole('owner'), async (req, res) => {
+  const birthday = parse(birthdayOfferSchema, req.body);
+  const before = birthdayView((await stores.byId(req.store!.id))!);
+  const store = await stores.update(req.store!.id, { birthday });
+  const label = (b: typeof birthday) => b.enabled ? `${b.code}, ${b.percent}% off` : 'off';
+  await audit(req, 'store.birthday_changed', `Birthday offer: ${label(birthday)}`, { target_type: 'store', target_id: store.id, changes: { offer: [label(before), label(birthday)] } });
+  await invalidateStore(req.store!);
+  res.json(birthdayView(store));
 });

@@ -12,7 +12,7 @@ import { NewPurchaseOrder, PurchaseOrderDetail, PurchaseOrders, Suppliers } from
 import { Reports } from './reports';
 import { OrderDetail, Orders, Pos, StatusBadge } from './sales';
 import { DomainCard } from './domain';
-import { LayoutCard, PaymentsCard } from './storefront-settings';
+import { BirthdayCard, LayoutCard, PaymentsCard } from './storefront-settings';
 import { Activity, ForgotPassword, ResetPassword, Security } from './security';
 import { AcceptInvite, Staff, Support } from './team';
 import { Themes } from './themes';
@@ -330,6 +330,7 @@ function Settings() {
       </Card>
       <LayoutCard />
       <PaymentsCard />
+      <BirthdayCard />
       <DomainCard />
       <p className="mt-4 text-sm text-ink/60">Website address: {store.subdomain}.{location.host.split('.').slice(1).join('.')}, <Badge>{store.status}</Badge></p>
     </>

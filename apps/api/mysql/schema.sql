@@ -43,6 +43,9 @@ CREATE TABLE IF NOT EXISTS `stores` (
   `checkout_bank_account_name` VARCHAR(255) NULL,
   `checkout_bank_account_number` VARCHAR(255) NULL,
   `checkout_bank_note` VARCHAR(255) NULL,
+  `birthday_enabled` TINYINT(1) NULL,
+  `birthday_code` VARCHAR(255) NULL,
+  `birthday_percent` BIGINT NULL,
   `created_at` DATETIME(3) NULL,
   `updated_at` DATETIME(3) NULL,
   `custom_domain_live` VARCHAR(255) AS (IF(`custom_domain_verified_at` IS NULL, NULL, `custom_domain`)) STORED,
@@ -234,13 +237,18 @@ CREATE TABLE IF NOT EXISTS `customers` (
   `email` VARCHAR(255) NULL,
   `date_of_birth` VARCHAR(255) NULL,
   `notes` TEXT NULL,
+  `password_hash` TEXT NULL,
+  `reset_token_hash` VARCHAR(255) NULL,
+  `reset_expires_at` DATETIME(3) NULL,
+  `birthday_used_year` BIGINT NULL,
   `created_at` DATETIME(3) NULL,
   `updated_at` DATETIME(3) NULL,
   `store_id` VARCHAR(64) NOT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `store_id_phone_0` (`store_id`, `phone`),
   UNIQUE KEY `store_id_email_1` (`store_id`, `email`),
-  KEY `store_id_created_at_2` (`store_id`, `created_at` DESC)
+  UNIQUE KEY `reset_token_hash_2` (`reset_token_hash`),
+  KEY `store_id_created_at_3` (`store_id`, `created_at` DESC)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs;
 
 CREATE TABLE IF NOT EXISTS `orders` (
@@ -259,6 +267,8 @@ CREATE TABLE IF NOT EXISTS `orders` (
   `payment_ref` VARCHAR(255) NULL,
   `bank_reference` VARCHAR(255) NULL,
   `total` BIGINT NOT NULL,
+  `discount` BIGINT NULL,
+  `discount_code` VARCHAR(255) NULL,
   `notes` TEXT NULL,
   `created_by` VARCHAR(64) NULL,
   `idempotency_key` VARCHAR(255) NULL,

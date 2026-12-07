@@ -4,6 +4,7 @@ import { Link, Navigate, NavLink, Route, Routes, useParams, useSearchParams } fr
 import { formatMoney, googleFontsHref, themeToCssVars, type ThemeInput } from '@platform/shared';
 import { ThemeEffect } from '@platform/ui';
 import { api, ApiError } from './api';
+import { AccountPage, BirthdayBanner, ForgotPage, LoginPage, ResetPage, SignupPage, useAccount } from './account';
 import { CartPage, PaymentReturn } from './checkout';
 import { Menu, parseSpecs, ProductList, SpecTable } from './layouts';
 import { button, Ctx, dict, link, optionLabel, Picture, useCart, useStore, wrap, type Locale, type ProductPage, type PublicProduct, type PublicVariant, type StoreInfo } from './shop';
@@ -43,6 +44,11 @@ export function Storefront() {
           <Route path="contact" element={<Contact />} />
           <Route path="cart" element={<CartPage />} />
           <Route path="checkout/return/:id" element={<PaymentReturn />} />
+          <Route path="account" element={<AccountPage />} />
+          <Route path="account/login" element={<LoginPage />} />
+          <Route path="account/signup" element={<SignupPage />} />
+          <Route path="account/forgot" element={<ForgotPage />} />
+          <Route path="account/reset" element={<ResetPage />} />
         </Routes>
       </Shell>
     </Ctx.Provider>
@@ -53,6 +59,7 @@ function Shell({ theme, children }: { theme: ThemeInput; children: ReactNode }) 
   const { t, locale, setLocale, store, cart } = useStore();
   useEffect(() => { document.title = store.name; document.documentElement.lang = locale; }, [store.name, locale]);
   const count = cart.lines.reduce((n, l) => n + l.quantity, 0);
+  const account = useAccount();
   const [shop, shopLabel] = store.layout === 'menu' ? ['/', t.menu] : ['/products', t.products];
   const nav = ({ isActive }: { isActive: boolean }) => `whitespace-nowrap border-b-2 py-1 text-[15px] ${isActive ? 'border-current' : 'border-transparent opacity-80 hover:opacity-100'}`;
   return (
@@ -70,6 +77,7 @@ function Shell({ theme, children }: { theme: ThemeInput; children: ReactNode }) 
           <button onClick={() => setLocale(locale === 'en' ? 'ne' : 'en')} className="text-sm opacity-80 hover:opacity-100" lang={locale === 'en' ? 'ne' : 'en'}>
             {locale === 'en' ? 'नेपाली' : 'English'}
           </button>
+          <NavLink to={account.data ? '/account' : '/account/login'} className="whitespace-nowrap text-[15px] opacity-80 hover:opacity-100">{account.data ? t.account : t.logIn}</NavLink>
           <NavLink to="/cart" className="inline-flex items-center gap-2 text-[15px] font-medium">
             {t.cart}
             <span className={`grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-xs font-semibold tabular-nums ${count ? 'bg-t-accent text-t-on-accent' : 'border border-current opacity-60'}`}>{count}</span>
@@ -81,6 +89,7 @@ function Shell({ theme, children }: { theme: ThemeInput; children: ReactNode }) 
           <NavLink to="/contact" className={nav}>{t.contact}</NavLink>
         </nav>
       </header>
+      <BirthdayBanner />
       <main className="flex-1">{children}</main>
       <footer className="mt-20 bg-t-footer text-t-footer-text">
         <div className={`${wrap} grid gap-10 py-12 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr]`}>

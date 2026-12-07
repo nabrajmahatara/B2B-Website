@@ -3,11 +3,12 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { formatMoney, type CheckoutMethod, type OrderType } from '@platform/shared';
+import { useAccount } from './account';
 import { api, ApiError } from './api';
 import { button, goToGateway, lineKey, Stepper, useStore, wrap, type BankDetails, type Redirect, type T } from './shop';
 
 type PublicOrder = {
-  id: string; number: number; total: number; status: string; payment_method: CheckoutMethod; order_type: OrderType; table: string;
+  id: string; number: number; total: number; discount: number; discount_code: string; status: string; payment_method: CheckoutMethod; order_type: OrderType; table: string;
   bank: BankDetails | null; items: { name: string; quantity: number; unit_price: number; line_total: number; note: string }[];
 };
 const payLabel = (t: T, m: CheckoutMethod, type: OrderType) => (m === 'cod' && type !== 'delivery' ? t.pay_cod_takeaway : t[`pay_${m}`]);
@@ -15,7 +16,12 @@ const choice = (on: boolean) => `flex cursor-pointer items-center gap-3 rounded-
 
 export function CartPage() {
   const { t, store, cart } = useStore();
-  const [form, setForm] = useState({ name: '', phone: '', email: '', address: '', notes: '', table: '', bank_reference: '' });
+  const account = useAccount().data;
+  const offer = account?.birthday?.offer;
+  const [form, setForm] = useState({ name: account?.customer.name ?? '', phone: '', email: account?.customer.email ?? '', address: '', notes: '', table: '', bank_reference: '' });
+  const [useCode, setUseCode] = useState(true);
+  // The account may load after the page: fill in what the customer has not typed yet.
+  useEffect(() => { if (account) setForm((f) => ({ ...f, name: f.name || account.customer.name, email: f.email || account.customer.email })); }, [account?.customer.email]); // eslint-disable-line react-hooks/exhaustive-deps
   const [orderType, setOrderType] = useState<OrderType>(store.order_types[0]);
   const [method, setMethod] = useState<CheckoutMethod>(store.checkout.methods[0]);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -23,7 +29,9 @@ export function CartPage() {
   const [error, setError] = useState('');
   const [placed, setPlaced] = useState<PublicOrder | null>(null);
   const [key, setKey] = useState(() => crypto.randomUUID()); // a double-click or retry places one order
-  const total = cart.lines.reduce((n, l) => n + l.price * l.quantity, 0);
+  const subtotal = cart.lines.reduce((n, l) => n + l.price * l.quantity, 0);
+  const discount = offer && useCode ? Math.round(subtotal * offer.percent / 100) : 0; // same rounding as the API
+  const total = subtotal - discount;
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
 
   async function submit(e: FormEvent) {
@@ -36,6 +44,7 @@ export function CartPage() {
         body: JSON.stringify({
           items: cart.lines.map((l) => ({ variant_id: l.variant_id, quantity: l.quantity, note: l.note ?? '' })),
           customer: { ...customer, address: orderType === 'delivery' ? customer.address : '' }, notes, order_type: orderType, table, payment_method: method, bank_reference,
+          discount_code: discount ? offer!.code : '',
         }),
       });
       cart.clear(); setKey(crypto.randomUUID());
@@ -88,6 +97,7 @@ export function CartPage() {
               <Stepper size="sm" value={l.quantity} onChange={(n) => cart.setQty(lineKey(l), n)} label={`${l.name}: ${t.quantity}`} />
             </li>
           ))}
+          {!!discount && <li className="flex justify-between py-3"><span>{t.discount} ({offer!.code})</span><span className="tabular-nums">−{formatMoney(discount, store.currency)}</span></li>}
           <li className="flex justify-between py-4 text-lg font-semibold"><span>{t.total}</span><span className="tabular-nums">{formatMoney(total, store.currency)}</span></li>
         </ul>
         <form onSubmit={submit} className="h-fit space-y-5 rounded-t bg-t-card p-6 ring-1 ring-t-border ring-inset" noValidate>
@@ -125,6 +135,12 @@ export function CartPage() {
               </div>
             )}
           </fieldset>
+          {offer && (
+            <label className="flex items-center gap-3 rounded-t border border-dashed border-t-accent px-4 py-3 text-[15px]">
+              <input type="checkbox" className="size-4 accent-[var(--t-accent)]" checked={useCode} onChange={(e) => setUseCode(e.target.checked)} />
+              <span>{t.birthdayCode} <span className="font-semibold">{offer.code}</span>, {offer.percent}%. {t.applyCode}</span>
+            </label>
+          )}
           <button type="submit" disabled={busy} className={`${button} w-full`}>
             {busy ? t.placing : online ? `${t.payWithOnline} ${formatMoney(total, store.currency)} (${t[`pay_${method}`]})` : `${t.placeOrder}, ${formatMoney(total, store.currency)}`}
           </button>
@@ -156,6 +172,7 @@ function Summary({ order, children }: { order: PublicOrder; children?: ReactNode
     <>
       <dl className="mx-auto mt-6 grid max-w-xs grid-cols-2 border-y border-t-border py-4 text-left">
         <dt className="text-t-soft">{t.orderNumber}</dt><dd className="text-right font-semibold tabular-nums">#{order.number}</dd>
+        {!!order.discount && <><dt className="text-t-soft">{t.discount}</dt><dd className="text-right tabular-nums">−{formatMoney(order.discount, store.currency)}</dd></>}
         <dt className="text-t-soft">{t.total}</dt><dd className="text-right font-semibold tabular-nums">{formatMoney(order.total, store.currency)}</dd>
         {order.order_type !== 'delivery' && <><dt className="text-t-soft">{t[order.order_type]}</dt><dd className="text-right">{order.table && `${t.table} ${order.table}`}</dd></>}
       </dl>

@@ -68,3 +68,15 @@ describe('billing periods', () => {
     expect(addInterval(new Date('2026-03-01T00:00:00Z'), 'annual').toISOString()).toBe('2027-03-01T00:00:00.000Z');
   });
 });
+
+describe('isBirthday', () => {
+  it('uses the store time zone and handles 29 February', async () => {
+    const { isBirthday } = await import('./index');
+    // 19:00 UTC on 6 Dec is already 7 Dec in Kathmandu (UTC+5:45).
+    expect(isBirthday('1995-12-07', 'Asia/Kathmandu', new Date('2026-12-06T19:00:00Z'))).toBe(true);
+    expect(isBirthday('1995-12-07', 'UTC', new Date('2026-12-06T19:00:00Z'))).toBe(false);
+    expect(isBirthday('2000-02-29', 'UTC', new Date('2027-02-28T12:00:00Z'))).toBe(true); // not a leap year
+    expect(isBirthday('2000-02-29', 'UTC', new Date('2028-02-28T12:00:00Z'))).toBe(false); // leap year: wait for the 29th
+    expect(isBirthday('', 'UTC')).toBe(false);
+  });
+});

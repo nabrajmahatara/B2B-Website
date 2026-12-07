@@ -21,6 +21,8 @@ Already have a product list in Excel? Save it as CSV and use **Import CSV** on t
 - Bank-transfer orders show *awaiting payment* with the customer's transfer reference. When the money is in your account, open the order and press **Payment received**. Unpaid ones are cancelled after two days.
 - Notes on items (for example "oat milk") and the table number for dine-in show on the order.
 - If you cancel or refund an order, its stock is added back once.
+- Customers can create an account on your website (**Log in** in the header). They see their past orders, including shop sales recorded to their customer record. If you already have a customer with that email, they get an email to choose a password instead.
+- **Birthday offer** (Store settings): customers with an account see a happy-birthday greeting on their birthday. Turn on the discount to add a code with a percentage off (up to 50%). It works only for that customer, on that day, once a year, and not for accounts newer than 30 days. The discount shows on the order. If the order is cancelled, the customer can use the code again.
 
 ## Stock
 

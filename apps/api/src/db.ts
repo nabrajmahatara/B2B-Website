@@ -3,7 +3,7 @@
 import { AppError } from './errors.js';
 import mongoose, { Schema, type ClientSession, type Model } from 'mongoose';
 import { v7 as uuidv7 } from 'uuid';
-import { BILLING_INTERVALS, COLOR_KEYS, EFFECTS, FEATURES, FONTS, ORDER_STATUSES, ORDER_TYPES, PAYMENT_METHODS, PO_STATUSES, STOCK_REASONS, STOREFRONT_LAYOUTS, type BillingInterval, type OrderStatus, type OrderType, type PlanInput, type StorefrontLayout, type ThemeInput } from '@platform/shared';
+import { BILLING_INTERVALS, COLOR_KEYS, EFFECTS, FEATURES, FONTS, ORDER_STATUSES, ORDER_TYPES, PAYMENT_METHODS, PO_STATUSES, STOCK_REASONS, STOREFRONT_LAYOUTS, type BillingInterval, type BirthdayOffer, type OrderStatus, type OrderType, type PlanInput, type StorefrontLayout, type ThemeInput } from '@platform/shared';
 
 mongoose.set('runValidators', true);
 mongoose.set('strictQuery', true);
@@ -72,6 +72,8 @@ const storeSchema = new Schema({
     khalti: { enabled: { type: Boolean, default: false }, secret_enc: { type: String } },
     bank: { enabled: { type: Boolean, default: false }, bank_name: { type: String, default: '' }, account_name: { type: String, default: '' }, account_number: { type: String, default: '' }, note: { type: String, default: '' } },
   },
+  // Birthday offer for logged-in website customers (see account.ts).
+  birthday: { enabled: { type: Boolean, default: false }, code: { type: String, default: 'BIRTHDAY' }, percent: { type: Number, default: 10, min: 1, max: 50 } },
 }, schemaOpts).index({ status: 1, created_at: -1 }).index({ delete_after: 1 }, { partialFilterExpression: { delete_after: { $type: 'date' } } })
   // Unique among verified domains only: an unverified claim cannot block the real owner of a domain.
   .index({ custom_domain: 1 }, { unique: true, name: 'custom_domain_verified_unique', partialFilterExpression: { custom_domain_verified_at: { $type: 'date' } } });
@@ -211,9 +213,15 @@ const customerSchema = tenantScoped(new Schema({
   email: { type: String },
   date_of_birth: { type: String }, // YYYY-MM-DD; a calendar date, not a moment in time
   notes: { type: String, default: '' },
+  // Website account. Never read unless asked for (select: false), so customer lists cannot leak them.
+  password_hash: { type: String, select: false },
+  reset_token_hash: { type: String, select: false },
+  reset_expires_at: { type: Date },
+  birthday_used_year: { type: Number }, // the birthday code works once a year
 }, schemaOpts))
   .index({ store_id: 1, phone: 1 }, { unique: true, partialFilterExpression: { phone: { $type: 'string' } } })
   .index({ store_id: 1, email: 1 }, { unique: true, partialFilterExpression: { email: { $type: 'string' } } })
+  .index({ reset_token_hash: 1 }, { unique: true, partialFilterExpression: { reset_token_hash: { $type: 'string' } } })
   .index({ store_id: 1, created_at: -1 });
 
 const orderSchema = tenantScoped(new Schema({
@@ -229,7 +237,9 @@ const orderSchema = tenantScoped(new Schema({
   table: { type: String },
   payment_ref: { type: String }, // the gateway's reference for the latest online payment attempt
   bank_reference: { type: String }, // what the customer says they wrote on their bank transfer
-  total: { type: Number, required: true, min: 0 },
+  total: { type: Number, required: true, min: 0 }, // after the discount
+  discount: { type: Number, default: 0, min: 0 },
+  discount_code: { type: String },
   notes: { type: String, default: '' },
   created_by: { type: String }, // staff user for POS; empty for website orders
   idempotency_key: { type: String },
@@ -491,6 +501,7 @@ export type Store = Stamps & {
     cod: boolean; esewa: { enabled: boolean; product_code: string; secret_enc?: string }; khalti: { enabled: boolean; secret_enc?: string };
     bank: { enabled: boolean; bank_name: string; account_name: string; account_number: string; note: string };
   };
+  birthday?: BirthdayOffer;
 };
 export type StoreStatus = (typeof STORE_STATUSES)[number];
 export type PlanRow = Omit<Stamps, 'id'> & PlanInput & { id: string };
@@ -541,11 +552,14 @@ export type PurchaseOrderItem = Stamps & {
   store_id: string; purchase_order_id: string; variant_id: string; product_id: string; name: string; sku: string;
   quantity_ordered: number; quantity_received: number; unit_cost: number;
 };
-export type Customer = Stamps & { store_id: string; name: string; phone?: string; email?: string; date_of_birth?: string; notes: string };
+export type Customer = Stamps & {
+  store_id: string; name: string; phone?: string; email?: string; date_of_birth?: string; notes: string;
+  password_hash?: string; reset_token_hash?: string; reset_expires_at?: Date; birthday_used_year?: number;
+};
 export type Order = Stamps & {
   store_id: string; number: number; channel: 'web' | 'pos'; status: OrderStatus; customer_id?: string;
   contact?: { name?: string; phone?: string; email?: string; address?: string }; payment_method: string; total: number; notes: string;
-  order_type?: OrderType; table?: string; payment_ref?: string; bank_reference?: string;
+  order_type?: OrderType; table?: string; payment_ref?: string; bank_reference?: string; discount?: number; discount_code?: string;
   created_by?: string; idempotency_key?: string; history: { status: string; at: Date; user_id?: string }[];
 };
 export type OrderItem = Stamps & {
@@ -981,6 +995,25 @@ class CustomerRepo extends TenantRepo<Customer> {
     return { items, total };
   }
   byPhone(phone: string, tx?: Tx) { return this.findOne({ phone }, tx); }
+  byEmail(email: string) { return this.findOne({ email }); }
+  /** For login only: the one read that includes the password hash. */
+  async withPassword(email: string) { return out<Customer>(await this.m.findOne(this.s({ email })).select('+password_hash').lean()); }
+  /** Claims a live reset (or set-password) token once, setting the password in the same update. */
+  async consumeReset(tokenHash: string, passwordHash: string) {
+    return out<Customer>(await this.m.findOneAndUpdate(
+      this.s({ reset_token_hash: tokenHash, reset_expires_at: { $gt: new Date() } }),
+      { $set: { password_hash: passwordHash }, $unset: { reset_token_hash: 1, reset_expires_at: 1 } },
+      { returnDocument: 'after' },
+    ).lean());
+  }
+  /** Uses this year's birthday code; false if it was already used. */
+  async claimBirthday(id: string, year: number, tx?: Tx) {
+    return (await this.m.updateOne(this.s({ _id: id, birthday_used_year: { $ne: year } }), { $set: { birthday_used_year: year } }, { session: tx })).modifiedCount === 1;
+  }
+  /** A cancelled birthday order gives the code back. */
+  releaseBirthday(id: string, tx?: Tx) {
+    return this.m.updateOne(this.s({ _id: id }), { $unset: { birthday_used_year: 1 } }, { session: tx });
+  }
 }
 
 class OrderRepo extends TenantRepo<Order> {

@@ -15,6 +15,7 @@ type PlaceOrder = {
   table?: string;
   bank_reference?: string;
   customer_id?: string;
+  birthday?: { code: string; percent: number; year: number }; // birthday code, already checked against the customer
   contact?: { name: string; phone: string; email: string; address: string };
   user_id?: string;
   idempotency_key?: string;
@@ -80,15 +81,23 @@ export async function placeOrder(r: Repos, o: PlaceOrder): Promise<Order> {
         customerId = existing?.id ?? (await r.customers.insert({ name: o.contact.name, phone: o.contact.phone, email: o.contact.email || undefined }, tx)).id;
       }
 
+      // The discount is spread over the lines, so reports (which add up line totals) count what was really charged.
+      const subtotal = lines.reduce((s, l) => s + l.n * l.v.selling_price, 0);
+      const discount = o.birthday ? Math.round(subtotal * o.birthday.percent / 100) : 0;
+      const totals = splitDiscount(lines.map((l) => l.n * l.v.selling_price), discount);
+      if (o.birthday && !(await r.customers.claimBirthday(customerId!, o.birthday.year, tx))) {
+        throw new AppError(409, 'DISCOUNT_USED', 'Your birthday code has already been used this year');
+      }
+
       const order = await r.orders.insert({
         number, channel: o.channel, status: o.status, customer_id: customerId, contact: o.contact, payment_method: o.payment_method,
         order_type: o.order_type, table: o.table || undefined, bank_reference: o.bank_reference || undefined,
-        total: lines.reduce((s, l) => s + l.n * l.v.selling_price, 0), notes: o.notes, created_by: o.user_id,
+        total: subtotal - discount, discount, discount_code: o.birthday?.code, notes: o.notes, created_by: o.user_id,
         idempotency_key: o.idempotency_key, history: [{ status: o.status, at: new Date(), user_id: o.user_id }],
       }, tx);
-      await r.orderItems.insertMany(lines.map((l) => ({
+      await r.orderItems.insertMany(lines.map((l, i) => ({
         order_id: order.id, variant_id: l.v.id, product_id: l.v.product_id, name: l.name, sku: l.v.sku,
-        quantity: l.n, unit_price: l.v.selling_price, unit_cost: l.v.cost_price, line_total: l.n * l.v.selling_price,
+        quantity: l.n, unit_price: l.v.selling_price, unit_cost: l.v.cost_price, line_total: totals[i],
         note: notes.get(l.v.id), voided: o.status === 'pending_payment', // unpaid: not a sale until the payment is confirmed
       })), tx);
       await r.movements.insertMany(lines.map((l) => ({
@@ -103,6 +112,16 @@ export async function placeOrder(r: Repos, o: PlaceOrder): Promise<Order> {
     if (!prior) throw e;
     return prior;
   }
+}
+
+/** Line totals after taking `discount` off in proportion; the rounding remainder goes on the largest line. */
+export function splitDiscount(lineTotals: number[], discount: number): number[] {
+  const subtotal = lineTotals.reduce((a, b) => a + b, 0);
+  if (!discount || !subtotal) return lineTotals;
+  const cuts = lineTotals.map((t) => Math.round(t * discount / subtotal));
+  const largest = lineTotals.indexOf(Math.max(...lineTotals));
+  cuts[largest] += discount - cuts.reduce((a, b) => a + b, 0);
+  return lineTotals.map((t, i) => t - cuts[i]);
 }
 
 export async function loadOrder(r: Repos, id: string) {
@@ -159,6 +178,10 @@ export async function setOrderStatus(r: Repos, id: string, status: OrderStatus, 
     }
     if (status === 'paid') await r.orderItems.unvoidForOrder(id, tx); // a pending_payment order's items now count as sales
     if (status !== 'cancelled' && status !== 'refunded') return;
+    // A birthday order that never went through (e.g. unpaid eSewa) gives the code back for another try.
+    if (status === 'cancelled' && order.discount_code && order.customer_id) {
+      await r.customers.releaseBirthday(order.customer_id, tx);
+    }
     const items = await r.orderItems.forOrders([id], tx);
     for (const item of items) {
       const v = await r.variants.increment(item.variant_id, item.quantity, tx);

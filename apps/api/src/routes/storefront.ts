@@ -6,6 +6,7 @@ import { cache } from '../cache.js';
 import { checkoutOptions, confirmPayment, isOnline, scheduleExpiry, startPayment } from '../checkout.js';
 import type { Product, Repos, Store, Variant } from '../db.js';
 import { AppError, notFound, parse } from '../errors.js';
+import { accountRouter, birthdayFor, currentCustomer } from './account.js';
 import { placeOrder } from './orders.js';
 
 const THEME_TTL = 60; // automatic theme switches show up within a minute of midnight; saves invalidate at once
@@ -39,6 +40,8 @@ storefrontRouter.use((req, _res, next) => {
   }
   next();
 });
+
+storefrontRouter.use('/account', accountRouter);
 
 storefrontRouter.get('/', async (req, res) => {
   const s = req.store!;
@@ -96,7 +99,16 @@ storefrontRouter.post('/orders', async (req, res) => {
   }
   const r = req.repos!;
   const cod = input.payment_method === 'cod';
+  const customer = await currentCustomer(req);
+  // The birthday code is the only discount: it works for the logged-in customer, on their birthday, once a year.
+  let birthday: { code: string; percent: number; year: number } | undefined;
+  if (input.discount_code) {
+    const b = customer && birthdayFor(store, customer);
+    if (!b?.offer || b.offer.code !== input.discount_code) throw new AppError(400, 'DISCOUNT_INVALID', 'This code does not work for this order');
+    birthday = { ...b.offer, year: b.year };
+  }
   const placed = await placeOrder(r, {
+    customer_id: customer?.id, birthday,
     channel: 'web', status: cod ? 'new' : 'pending_payment', items: input.items, contact: input.customer, notes: input.notes,
     payment_method: input.payment_method, order_type: input.order_type, table: input.order_type === 'dine_in' ? input.table : '',
     bank_reference: input.payment_method === 'bank_transfer' ? input.bank_reference : '', onlineOnly: true,
@@ -119,7 +131,7 @@ async function publicOrder(r: Repos, store: Store, id: string) {
   const items = await r.orderItems.forOrders([order.id]);
   return {
     id: order.id, number: order.number, total: order.total, status: order.status, payment_method: order.payment_method,
-    order_type: order.order_type ?? 'delivery', table: order.table ?? '',
+    order_type: order.order_type ?? 'delivery', table: order.table ?? '', discount: order.discount ?? 0, discount_code: order.discount_code ?? '',
     bank: order.payment_method === 'bank_transfer' && order.status === 'pending_payment' ? checkoutOptions(store).bank : null,
     items: items.map((i) => ({ name: i.name, quantity: i.quantity, unit_price: i.unit_price, line_total: i.line_total, note: i.note ?? '' })),
   };
