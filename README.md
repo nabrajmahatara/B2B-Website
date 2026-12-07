@@ -79,6 +79,8 @@ Frontends read `VITE_ROOT_DOMAIN` and `VITE_PLATFORM_NAME` (defaults `localhost`
 
 ## API endpoints
 
+The machine-readable contract is [docs/openapi.json](docs/openapi.json) (OpenAPI 3.1). It is generated from the routes: paths come from the router files, request bodies from the zod schema each route checks, plus auth and roles. `pnpm test` fails when a route changes without it; regenerate with `pnpm --filter api openapi`. The list below is the short human version.
+
 The tenant comes from the Host header. Store routes need `Authorization: Bearer <access token>`.
 
 | Method | Path | Who | Purpose |

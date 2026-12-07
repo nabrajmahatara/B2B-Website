@@ -139,7 +139,7 @@ const starter = (name: string, colors: Palette, t: Partial<ThemeInput> & Pick<Th
 
 /**
  * Two colours that get along and one that pops, used on buttons only. Offered in the theme editor
- * ("Start from a palette") and included in every new store's starter themes.
+ * ("Start from a palette"). Not seeded into new stores, so they stay within the plan's theme limit.
  */
 export function paletteThemes(storeName: string): ThemeInput[] {
   const text = { headline: storeName, subtext: 'Quality products, friendly service.', banner: '', button: 'Shop now' };
@@ -176,7 +176,6 @@ export function starterThemes(storeName: string): ThemeInput[] {
       text: { ...welcome, banner: 'Happy Dashain! Festival offers inside.', headline: 'Dashain offers' }, fonts: { heading: 'Mukta', body: 'Mukta' } }),
     starter('Tihar', palette({ background: '#fffbeb', text: '#27170a', accent: '#c2410c', header_bg: '#451a03', header_text: '#fef3c7' }), {
       text: { ...welcome, banner: 'Happy Tihar! Light up your home.', headline: 'Festival of lights' }, effect: 'confetti', fonts: { heading: 'Mukta', body: 'Mukta' } }),
-    ...paletteThemes(storeName),
   ];
 }
 

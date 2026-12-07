@@ -10,7 +10,11 @@ export class AppError extends Error {
 }
 export const notFound = (what = 'Resource') => new AppError(404, 'NOT_FOUND', `${what} not found`);
 
+/** The OpenAPI test sets this to learn which schema checks each request body (test/openapi.test.ts). */
+export const schemaProbe: { seen?: (schema: ZodType, data: unknown) => void } = {};
+
 export function parse<S extends ZodType>(schema: S, data: unknown): z.infer<S> {
+  schemaProbe.seen?.(schema, data);
   const r = schema.safeParse(data);
   if (!r.success) {
     const fields = Object.fromEntries(r.error.issues.map((i) => [i.path.join('.') || '_', i.message]));

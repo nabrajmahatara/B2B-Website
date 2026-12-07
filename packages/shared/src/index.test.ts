@@ -34,8 +34,8 @@ describe('helpers', () => {
 
 describe('starter themes', () => {
   it('all pass the contrast check and the schema', async () => {
-    const { starterThemes, contrastWarnings, themeInputSchema } = await import('./index');
-    for (const t of starterThemes('Test Store')) {
+    const { starterThemes, paletteThemes, contrastWarnings, themeInputSchema } = await import('./index');
+    for (const t of [...starterThemes('Test Store'), ...paletteThemes('Test Store')]) {
       expect(themeInputSchema.safeParse(t).success, t.name).toBe(true);
       expect(contrastWarnings(t.colors), t.name).toEqual([]);
     }
