@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import {
   COLOR_KEYS, contrastWarnings, EFFECTS, FONTS, googleFontsHref, starterThemes, themeInputSchema, themeToCssVars,
-  type ColorKey, type Theme, type ThemeInput,
+  type ColorKey, type StorefrontLayout, type Theme, type ThemeInput,
 } from '@platform/shared';
 import { Alert, Badge, Button, Card, Field, Input, Select, Textarea, ThemeEffect } from '@platform/ui';
 import { api, ApiError, send } from './api';
@@ -181,7 +181,7 @@ export function Themes() {
         {/* Preview */}
         <div className="xl:sticky xl:top-6 xl:h-fit">
           <p className="mb-2 text-sm font-medium">Live preview</p>
-          <Preview theme={draft} storeName={store.name} />
+          <Preview theme={draft} storeName={store.name} layout={store.layout} />
         </div>
       </div>
     </>
@@ -213,42 +213,87 @@ function MonthDay({ label, value, onChange }: { label: string; value: string; on
   );
 }
 
-/** A miniature storefront drawn from the draft, so every keystroke shows immediately. */
-function Preview({ theme, storeName }: { theme: ThemeInput; storeName: string }) {
+/** A miniature storefront drawn from the draft, so every keystroke shows immediately, in the store's own layout. */
+function Preview({ theme, storeName, layout }: { theme: ThemeInput; storeName: string; layout: StorefrontLayout }) {
   useEffect(() => {
     const link = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: googleFontsHref(theme) });
     document.head.appendChild(link);
     return () => link.remove();
   }, [theme.fonts.heading, theme.fonts.body]); // eslint-disable-line react-hooks/exhaustive-deps
+  const box = 'rounded-t bg-t-card ring-1 ring-t-border ring-inset';
+  const price = <p className="text-xs text-t-soft">रु 1,200</p>;
   return (
     <div style={themeToCssVars(theme)} className="relative overflow-hidden rounded-md border border-line bg-t-bg font-t-body text-t-text">
       <ThemeEffect effect={theme.effect} density={18} />
       {theme.text.banner && <div className="bg-t-accent px-3 py-1.5 text-center text-xs font-medium text-t-on-accent">{theme.text.banner}</div>}
       <div className="flex items-center justify-between border-b border-t-border bg-t-header px-4 py-3 text-t-header-text">
         <span className="font-t-heading font-bold">{storeName}</span>
-        <span className="flex items-center gap-3 text-xs opacity-85"><span>Products</span><span>About</span><span className="font-medium">Cart</span></span>
+        <span className="flex items-center gap-3 text-xs opacity-85"><span>{layout === 'menu' ? 'Menu' : 'Products'}</span><span>About</span><span className="font-medium">Cart</span></span>
       </div>
-      {/* Mirrors the storefront: headline beside the store's pictures, then a borderless product grid. */}
-      <div className="grid grid-cols-[1.1fr_1fr] items-center gap-3 border-b border-t-border px-4 py-5">
-        <div>
-          <p className="font-t-heading text-xl font-bold leading-tight">{theme.text.headline || 'Headline'}</p>
-          {theme.text.subtext && <p className="mt-1.5 text-xs text-t-soft">{theme.text.subtext}</p>}
-          <span className="mt-3 inline-block rounded-t bg-t-accent px-3 py-1.5 text-xs font-semibold text-t-on-accent">{theme.text.button || 'Button'}</span>
+      {layout === 'menu' ? (
+        // Mirrors the menu layout: the home page is the menu, centred, with name……price rows.
+        <div className="px-6 py-5">
+          <p className="text-center font-t-heading text-xl font-bold leading-tight">{theme.text.headline || 'Headline'}</p>
+          {theme.text.subtext && <p className="mt-1.5 text-center text-xs text-t-soft">{theme.text.subtext}</p>}
+          <p className="mt-3 flex justify-center gap-4 border-y border-t-border py-1.5 text-xs font-medium"><span>Coffee</span><span>Tea</span><span>Bakery</span></p>
+          <p className="mt-4 text-center font-t-heading font-bold">Coffee</p>
+          <ul className="mt-1 divide-y divide-t-border">
+            {['Cappuccino', 'Café latte'].map((n) => (
+              <li key={n} className="flex gap-3 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <p className="flex items-baseline gap-1.5 text-xs font-semibold">{n}<span className="flex-1 border-b border-dotted border-t-border" />रु 250</p>
+                  <p className="mt-1.5 flex items-center gap-1.5 text-[10px]">
+                    <span className="rounded-t bg-t-text px-1.5 py-0.5 text-t-bg">Regular</span><span className="rounded-t border border-t-border px-1.5 py-0.5">Large</span>
+                    <span className="rounded-t bg-t-accent px-2 py-0.5 font-semibold text-t-on-accent">Add</span>
+                  </p>
+                </div>
+                <div className={`size-10 shrink-0 ${box}`} />
+              </li>
+            ))}
+          </ul>
         </div>
-        <div className="grid h-36 grid-cols-[1.25fr_1fr] grid-rows-2 gap-1.5">
-          <div className="row-span-2 rounded-t bg-t-card ring-1 ring-t-border ring-inset" />
-          <div className="rounded-t bg-t-card ring-1 ring-t-border ring-inset" />
-          <div className="rounded-t bg-t-card ring-1 ring-t-border ring-inset" />
-        </div>
-      </div>
-      <div className="grid grid-cols-3 gap-2 px-4 py-4">
-        {[1, 2, 3].map((n) => (
-          <div key={n}>
-            <div className="aspect-[4/5] rounded-t bg-t-card ring-1 ring-t-border ring-inset" />
-            <p className="mt-1.5 text-xs font-medium">Product {n}</p><p className="text-xs text-t-soft">रु 1,200</p>
+      ) : (
+        <>
+          {/* Mirrors the storefront: headline beside the store's pictures, then products in the store's layout. */}
+          <div className="grid grid-cols-[1.1fr_1fr] items-center gap-3 border-b border-t-border px-4 py-5">
+            <div>
+              <p className="font-t-heading text-xl font-bold leading-tight">{theme.text.headline || 'Headline'}</p>
+              {theme.text.subtext && <p className="mt-1.5 text-xs text-t-soft">{theme.text.subtext}</p>}
+              <span className="mt-3 inline-block rounded-t bg-t-accent px-3 py-1.5 text-xs font-semibold text-t-on-accent">{theme.text.button || 'Button'}</span>
+            </div>
+            <div className="grid h-36 grid-cols-[1.25fr_1fr] grid-rows-2 gap-1.5">
+              <div className={`row-span-2 ${box}`} /><div className={box} /><div className={box} />
+            </div>
           </div>
-        ))}
-      </div>
+          {layout === 'shelf' ? (
+            <div className="grid grid-cols-4 gap-2 px-4 py-4">
+              {[1, 2, 3, 4].map((n) => (
+                <div key={n} className={`p-1.5 ${box}`}>
+                  <div className="aspect-square rounded-t bg-t-bg" />
+                  <p className="mt-1 text-[10px]">Product {n}</p><p className="text-xs font-bold">रु 120</p>
+                  <p className="mt-1 rounded-t bg-t-accent py-0.5 text-center text-[10px] font-semibold text-t-on-accent">Add</p>
+                </div>
+              ))}
+            </div>
+          ) : layout === 'catalogue' ? (
+            <ul className="mx-4 my-3 divide-y divide-t-border border-y border-t-border">
+              {[1, 2].map((n) => (
+                <li key={n} className="grid grid-cols-[48px_1fr_auto] gap-3 py-3">
+                  <div className={`aspect-square ${box}`} />
+                  <div><p className="font-t-heading text-sm font-bold">Product {n}</p><p className="text-[10px] text-t-soft">RAM: 8 GB  /  Storage: 256 GB</p></div>
+                  <div className="text-right"><p className="text-sm font-semibold">रु 45,000</p><p className="mt-0.5 flex items-center justify-end gap-1 text-[10px]"><span className="size-1.5 rounded-full bg-t-accent" />In stock</p></div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="grid grid-cols-3 gap-2 px-4 py-4">
+              {[1, 2, 3].map((n) => (
+                <div key={n}><div className={`aspect-[4/5] ${box}`} /><p className="mt-1.5 text-xs font-medium">Product {n}</p>{price}</div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
       <div className="bg-t-footer px-4 py-3 text-xs text-t-footer-text"><span className="font-t-heading font-bold">{storeName}</span></div>
     </div>
   );
