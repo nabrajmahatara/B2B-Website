@@ -77,7 +77,7 @@ type CheckoutView = {
  * The store's own scan-to-pay QR (from the bank or the eSewa/Khalti app), uploaded like a product photo, with a
  * preview of what customers see at checkout.
  */
-function QrField({ label, value, onChange, children }: { label: string; value: string; onChange: (url: string) => void; children?: React.ReactNode }) {
+function QrField({ label, value, onChange, caption = 'Scan to pay, or use the details below.', children }: { label: string; value: string; onChange: (url: string) => void; caption?: string; children?: React.ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState('');
   async function upload(file?: File) {
@@ -105,7 +105,7 @@ function QrField({ label, value, onChange, children }: { label: string; value: s
           <div className="flex flex-wrap items-start gap-4">
             <img src={value} alt={`${label} QR code`} className="size-36 rounded border border-line bg-white object-contain p-1" />
             <div className="min-w-0 flex-1 space-y-1">
-              <p className="font-medium">Scan to pay, or use the details below.</p>
+              <p className="font-medium">{caption}</p>
               {children}
             </div>
           </div>
@@ -167,7 +167,7 @@ function PaymentsForm({ view }: { view: CheckoutView }) {
             <Field label="Secret key" hint={keyHint(current.esewa.has_secret)} error={fields['esewa.secret_key']}>{(id, d) => <Input id={id} aria-describedby={d} type="password" autoComplete="off" value={f.esewa.secret_key} onChange={(e) => setF({ ...f, esewa: { ...f.esewa, secret_key: e.target.value } })} />}</Field>
           </div>
         )}
-        {f.esewa.enabled && <div className="ml-6"><QrField label="eSewa" value={f.esewa.qr} onChange={(qr) => setF({ ...f, esewa: { ...f.esewa, qr } })}><p className="text-ink/70">Or pay on eSewa's own page. A payment by QR waits until you press Payment received.</p></QrField></div>}
+        {f.esewa.enabled && <div className="ml-6"><QrField label="eSewa" caption="Scan with your app to pay now, or use the button below to pay on their page." value={f.esewa.qr} onChange={(qr) => setF({ ...f, esewa: { ...f.esewa, qr } })}><p className="text-ink/70">Below it: “Pay with eSewa” and “I have paid by scanning the QR”. A payment by QR waits until you press Payment received.</p></QrField></div>}
       </div>
 
       <div className="space-y-3 border-t border-line pt-4">
@@ -177,7 +177,7 @@ function PaymentsForm({ view }: { view: CheckoutView }) {
             <Field label="Live secret key" hint={keyHint(current.khalti.has_secret)} error={fields['khalti.secret_key']}>{(id, d) => <Input id={id} aria-describedby={d} type="password" autoComplete="off" value={f.khalti.secret_key} onChange={(e) => setF({ ...f, khalti: { ...f.khalti, secret_key: e.target.value } })} />}</Field>
           </div>
         )}
-        {f.khalti.enabled && <div className="ml-6"><QrField label="Khalti" value={f.khalti.qr} onChange={(qr) => setF({ ...f, khalti: { ...f.khalti, qr } })}><p className="text-ink/70">Or pay on Khalti's own page. A payment by QR waits until you press Payment received.</p></QrField></div>}
+        {f.khalti.enabled && <div className="ml-6"><QrField label="Khalti" caption="Scan with your app to pay now, or use the button below to pay on their page." value={f.khalti.qr} onChange={(qr) => setF({ ...f, khalti: { ...f.khalti, qr } })}><p className="text-ink/70">Below it: “Pay with Khalti” and “I have paid by scanning the QR”. A payment by QR waits until you press Payment received.</p></QrField></div>}
       </div>
 
       <div className="space-y-3 border-t border-line pt-4">
