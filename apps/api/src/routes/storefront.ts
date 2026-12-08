@@ -1,6 +1,6 @@
 import { Router, type Request } from 'express';
 import { z } from 'zod';
-import { defaultOrderTypes, layoutFor, monthDayIn, resolveLiveTheme, webOrderSchema } from '@platform/shared';
+import { defaultOrderTypes, layoutFor, monthDayIn, resolveLiveTheme, webOrderSchema, type CheckoutMethod } from '@platform/shared';
 import { limit, themeCacheKey } from '../auth.js';
 import { cache } from '../cache.js';
 import { checkoutOptions, confirmPayment, isOnline, scheduleExpiry, startPayment } from '../checkout.js';
@@ -98,6 +98,10 @@ storefrontRouter.post('/orders', async (req, res) => {
   if (!checkoutOptions(store).methods.includes(input.payment_method)) {
     throw new AppError(400, 'PROVIDER_UNAVAILABLE', 'This payment method is not available at this store right now');
   }
+  const options = checkoutOptions(store);
+  // Paying by scanning: only eSewa/Khalti with the store's QR. No gateway; staff confirm it, like a bank transfer.
+  const qr = input.paid_by_qr && isOnline(input.payment_method);
+  if (qr && !options.qr[input.payment_method]) throw new AppError(400, 'PROVIDER_UNAVAILABLE', 'This store has no QR code for that payment method');
   const r = req.repos!;
   const cod = input.payment_method === 'cod';
   const customer = await currentCustomer(req);
@@ -112,14 +116,14 @@ storefrontRouter.post('/orders', async (req, res) => {
     customer_id: customer?.id, birthday,
     channel: 'web', status: cod ? 'new' : 'pending_payment', items: input.items, contact: input.customer, notes: input.notes,
     payment_method: input.payment_method, order_type: input.order_type, table: input.order_type === 'dine_in' ? input.table : '',
-    bank_reference: input.payment_method === 'bank_transfer' ? input.bank_reference : '', onlineOnly: true,
+    bank_reference: input.payment_method === 'bank_transfer' || qr ? input.bank_reference : '', qr_payment: qr || undefined, onlineOnly: true,
     idempotency_key: parse(z.string().max(100).optional(), req.get('idempotency-key')),
   });
   // A retried checkout returns the same order; the task id makes a second schedule a no-op.
   if (placed.status === 'pending_payment') await scheduleExpiry(store.id, placed);
   req.log.info({ store_id: store.id, order_id: placed.id, total: placed.total, payment_method: placed.payment_method }, 'web order');
   // A retry of an unpaid online order sends the customer to the gateway again.
-  const redirect = placed.status === 'pending_payment' && isOnline(placed.payment_method) ? await startPayment(store, placed, returnUrl(req, placed.id)) : undefined;
+  const redirect = placed.status === 'pending_payment' && isOnline(placed.payment_method) && !placed.qr_payment ? await startPayment(store, placed, returnUrl(req, placed.id)) : undefined;
   res.status(201).json({ ...(await publicOrder(r, store, placed.id)), redirect });
 });
 
@@ -134,6 +138,9 @@ async function publicOrder(r: Repos, store: Store, id: string) {
     id: order.id, number: order.number, total: order.total, status: order.status, payment_method: order.payment_method,
     order_type: order.order_type ?? 'delivery', table: order.table ?? '', discount: order.discount ?? 0, discount_code: order.discount_code ?? '',
     bank: order.payment_method === 'bank_transfer' && order.status === 'pending_payment' ? checkoutOptions(store).bank : null,
+    // Waiting for a manual payment (bank transfer or scanned QR): the QR to pay with, if the store has one.
+    qr: order.status === 'pending_payment' && (order.payment_method === 'bank_transfer' || order.qr_payment) ? checkoutOptions(store).qr[order.payment_method as CheckoutMethod] ?? null : null,
+    qr_payment: !!order.qr_payment,
     items: items.map((i) => ({ name: i.name, quantity: i.quantity, unit_price: i.unit_price, line_total: i.line_total, note: i.note ?? '' })),
   };
 }

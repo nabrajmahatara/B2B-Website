@@ -22,9 +22,13 @@ export function checkoutOptions(store: Store) {
     bank_transfer: !!c?.bank.enabled,
   };
   const b = c?.bank;
+  const methods = CHECKOUT_METHODS.filter((m) => offered[m]);
+  const qrs = { esewa: c?.esewa.qr, khalti: c?.khalti.qr, bank_transfer: b?.qr };
   return {
-    methods: CHECKOUT_METHODS.filter((m) => offered[m]),
+    methods,
     bank: b?.enabled ? { bank_name: b.bank_name, account_name: b.account_name, account_number: b.account_number, note: b.note } : null,
+    // Scan-to-pay images for the methods on offer. eSewa/Khalti QR payments are confirmed by staff, like bank transfers.
+    qr: Object.fromEntries(methods.flatMap((m) => (m !== 'cod' && qrs[m] ? [[m, qrs[m]]] : []))) as Partial<Record<CheckoutMethod, string>>,
   };
 }
 
@@ -72,7 +76,7 @@ export async function confirmPayment(store: Store, order: Order, query?: Record<
 
 /** Unpaid orders give their stock back after a while: online payments quickly, bank transfers after a couple of days. */
 export function scheduleExpiry(storeId: string, order: Order) {
-  const ms = order.payment_method === 'bank_transfer' ? config.BANK_TRANSFER_EXPIRY_HOURS * 3600_000 : config.ORDER_EXPIRY_MINUTES * 60_000;
+  const ms = order.payment_method === 'bank_transfer' || order.qr_payment ? config.BANK_TRANSFER_EXPIRY_HOURS * 3600_000 : config.ORDER_EXPIRY_MINUTES * 60_000;
   return schedule('order_expiry', { store_id: storeId, id: order.id }, ms);
 }
 

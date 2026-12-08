@@ -68,10 +68,52 @@ export function LayoutCard() {
 
 type CheckoutView = {
   cod: boolean; offered: string[];
-  esewa: { enabled: boolean; product_code: string; has_secret: boolean };
-  khalti: { enabled: boolean; has_secret: boolean };
-  bank: { enabled: boolean; bank_name: string; account_name: string; account_number: string; note: string };
+  esewa: { enabled: boolean; product_code: string; has_secret: boolean; qr: string };
+  khalti: { enabled: boolean; has_secret: boolean; qr: string };
+  bank: { enabled: boolean; bank_name: string; account_name: string; account_number: string; note: string; qr: string };
 };
+
+/**
+ * The store's own scan-to-pay QR (from the bank or the eSewa/Khalti app), uploaded like a product photo, with a
+ * preview of what customers see at checkout.
+ */
+function QrField({ label, value, onChange, children }: { label: string; value: string; onChange: (url: string) => void; children?: React.ReactNode }) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState('');
+  async function upload(file?: File) {
+    if (!file) return;
+    setBusy(true); setFailed('');
+    try { onChange((await api<{ url: string }>('/uploads', { method: 'POST', body: file, headers: { 'Content-Type': file.type } })).url); }
+    catch (e) { setFailed(errMsg(e)); }
+    finally { setBusy(false); }
+  }
+  return (
+    <div className="text-sm">
+      <p className="font-medium">{label} QR code (optional)</p>
+      <p className="text-xs text-ink/60">The QR you already have from your {label === 'Bank transfer' ? 'bank' : `${label} app`}. Customers can scan it to pay.</p>
+      <div className="mt-2 flex flex-wrap items-center gap-3">
+        <label className="inline-flex h-9 cursor-pointer items-center rounded-md border border-line bg-white px-3 font-medium hover:bg-paper">
+          {busy ? 'Uploading…' : value ? 'Replace QR' : 'Upload QR'}
+          <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={busy} onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ''; }} />
+        </label>
+        {value && <button type="button" className="text-ink/60 underline hover:text-bad" onClick={() => onChange('')}>Remove QR</button>}
+      </div>
+      {failed && <p className="mt-1 text-xs text-red-700">{failed}</p>}
+      {value && (
+        <div className="mt-3 rounded-md border border-dashed border-line p-3">
+          <p className="mb-2 text-xs text-ink/60">Customers see this at checkout. Check that it scans:</p>
+          <div className="flex flex-wrap items-start gap-4">
+            <img src={value} alt={`${label} QR code`} className="size-36 rounded border border-line bg-white object-contain p-1" />
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="font-medium">Scan to pay, or use the details below.</p>
+              {children}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** How website customers pay. Gateway keys are write-only: once saved they are never shown again. */
 export function PaymentsCard() {
@@ -89,8 +131,8 @@ export function PaymentsCard() {
 function PaymentsForm({ view }: { view: CheckoutView }) {
   const qc = useQueryClient();
   const [f, setF] = useState<CheckoutSettingsInput>({
-    cod: view.cod, esewa: { enabled: view.esewa.enabled, product_code: view.esewa.product_code, secret_key: '' },
-    khalti: { enabled: view.khalti.enabled, secret_key: '' }, bank: view.bank,
+    cod: view.cod, esewa: { enabled: view.esewa.enabled, product_code: view.esewa.product_code, secret_key: '', qr: view.esewa.qr },
+    khalti: { enabled: view.khalti.enabled, secret_key: '', qr: view.khalti.qr }, bank: view.bank,
   });
   const save = useMutation({
     // An empty key field means "keep the saved key".
@@ -125,6 +167,7 @@ function PaymentsForm({ view }: { view: CheckoutView }) {
             <Field label="Secret key" hint={keyHint(current.esewa.has_secret)} error={fields['esewa.secret_key']}>{(id, d) => <Input id={id} aria-describedby={d} type="password" autoComplete="off" value={f.esewa.secret_key} onChange={(e) => setF({ ...f, esewa: { ...f.esewa, secret_key: e.target.value } })} />}</Field>
           </div>
         )}
+        {f.esewa.enabled && <div className="ml-6"><QrField label="eSewa" value={f.esewa.qr} onChange={(qr) => setF({ ...f, esewa: { ...f.esewa, qr } })}><p className="text-ink/70">Or pay on eSewa's own page. A payment by QR waits until you press Payment received.</p></QrField></div>}
       </div>
 
       <div className="space-y-3 border-t border-line pt-4">
@@ -134,6 +177,7 @@ function PaymentsForm({ view }: { view: CheckoutView }) {
             <Field label="Live secret key" hint={keyHint(current.khalti.has_secret)} error={fields['khalti.secret_key']}>{(id, d) => <Input id={id} aria-describedby={d} type="password" autoComplete="off" value={f.khalti.secret_key} onChange={(e) => setF({ ...f, khalti: { ...f.khalti, secret_key: e.target.value } })} />}</Field>
           </div>
         )}
+        {f.khalti.enabled && <div className="ml-6"><QrField label="Khalti" value={f.khalti.qr} onChange={(qr) => setF({ ...f, khalti: { ...f.khalti, qr } })}><p className="text-ink/70">Or pay on Khalti's own page. A payment by QR waits until you press Payment received.</p></QrField></div>}
       </div>
 
       <div className="space-y-3 border-t border-line pt-4">
@@ -147,6 +191,10 @@ function PaymentsForm({ view }: { view: CheckoutView }) {
               <Field label="Account number" error={fields['bank.account_number']}>{(id) => <Input id={id} inputMode="numeric" value={f.bank.account_number} onChange={(e) => setF({ ...f, bank: { ...f.bank, account_number: e.target.value } })} />}</Field>
               <Field label="Note for customers (optional)">{(id) => <Input id={id} placeholder="Write your order number as the remark" value={f.bank.note} onChange={(e) => setF({ ...f, bank: { ...f.bank, note: e.target.value } })} />}</Field>
             </div>
+            <QrField label="Bank transfer" value={f.bank.qr} onChange={(qr) => setF({ ...f, bank: { ...f.bank, qr } })}>
+              <p>{f.bank.bank_name || 'Bank'}, {f.bank.account_name || 'account name'}</p>
+              <p className="font-semibold tabular-nums">{f.bank.account_number || 'Account number'}</p>
+            </QrField>
           </div>
         )}
       </div>

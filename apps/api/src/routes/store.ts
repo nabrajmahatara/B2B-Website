@@ -9,6 +9,7 @@ import { checkoutOptions } from '../checkout.js';
 import { encryptSecret } from '../totp.js';
 import { AppError, parse } from '../errors.js';
 import { ownStore } from './auth.js';
+import { assertOwnImages } from './uploads.js';
 
 export const storeRouter = Router();
 
@@ -64,9 +65,9 @@ function checkoutView(s: Store) {
   const c = s.checkout;
   return {
     cod: c?.cod ?? true,
-    esewa: { enabled: !!c?.esewa.enabled, product_code: c?.esewa.product_code ?? '', has_secret: !!c?.esewa.secret_enc },
-    khalti: { enabled: !!c?.khalti.enabled, has_secret: !!c?.khalti.secret_enc },
-    bank: { enabled: !!c?.bank.enabled, bank_name: c?.bank.bank_name ?? '', account_name: c?.bank.account_name ?? '', account_number: c?.bank.account_number ?? '', note: c?.bank.note ?? '' },
+    esewa: { enabled: !!c?.esewa.enabled, product_code: c?.esewa.product_code ?? '', has_secret: !!c?.esewa.secret_enc, qr: c?.esewa.qr ?? '' },
+    khalti: { enabled: !!c?.khalti.enabled, has_secret: !!c?.khalti.secret_enc, qr: c?.khalti.qr ?? '' },
+    bank: { enabled: !!c?.bank.enabled, bank_name: c?.bank.bank_name ?? '', account_name: c?.bank.account_name ?? '', account_number: c?.bank.account_number ?? '', note: c?.bank.note ?? '', qr: c?.bank.qr ?? '' },
     offered: checkoutOptions(s).methods, // what customers actually see, e.g. eSewa switched on but not set up is not offered
   };
 }
@@ -77,12 +78,14 @@ storeRouter.get('/checkout', requireRole('owner'), async (req, res) => {
 
 storeRouter.put('/checkout', requireRole('owner'), async (req, res) => {
   const input = parse(checkoutSettingsSchema, req.body);
+  assertOwnImages(req, [input.esewa.qr, input.khalti.qr, input.bank.qr]);
   const before = (await stores.byId(req.store!.id))!;
   const old = before.checkout;
   const checkout: NonNullable<Store['checkout']> = {
     cod: input.cod,
-    esewa: { enabled: input.esewa.enabled, product_code: input.esewa.product_code, secret_enc: input.esewa.secret_key ? encryptSecret(input.esewa.secret_key) : old?.esewa.secret_enc },
-    khalti: { enabled: input.khalti.enabled, secret_enc: input.khalti.secret_key ? encryptSecret(input.khalti.secret_key) : old?.khalti.secret_enc },
+    // shortcut: a replaced QR image stays in storage (it is small); release it like product photos if that ever matters.
+    esewa: { enabled: input.esewa.enabled, product_code: input.esewa.product_code, secret_enc: input.esewa.secret_key ? encryptSecret(input.esewa.secret_key) : old?.esewa.secret_enc, qr: input.esewa.qr },
+    khalti: { enabled: input.khalti.enabled, secret_enc: input.khalti.secret_key ? encryptSecret(input.khalti.secret_key) : old?.khalti.secret_enc, qr: input.khalti.qr },
     bank: input.bank,
   };
   if (input.khalti.enabled && !checkout.khalti.secret_enc) throw new AppError(400, 'VALIDATION_ERROR', 'Enter your Khalti live secret key', { fields: { 'khalti.secret_key': 'Required to turn on Khalti' } });

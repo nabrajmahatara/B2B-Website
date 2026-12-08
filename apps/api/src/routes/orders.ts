@@ -14,6 +14,7 @@ type PlaceOrder = {
   order_type?: OrderType;
   table?: string;
   bank_reference?: string;
+  qr_payment?: boolean;
   customer_id?: string;
   birthday?: { code: string; percent: number; year: number }; // birthday code, already checked against the customer
   contact?: { name: string; phone: string; email: string; address: string };
@@ -91,7 +92,7 @@ export async function placeOrder(r: Repos, o: PlaceOrder): Promise<Order> {
 
       const order = await r.orders.insert({
         number, channel: o.channel, status: o.status, customer_id: customerId, contact: o.contact, payment_method: o.payment_method,
-        order_type: o.order_type, table: o.table || undefined, bank_reference: o.bank_reference || undefined,
+        order_type: o.order_type, table: o.table || undefined, bank_reference: o.bank_reference || undefined, qr_payment: o.qr_payment || undefined,
         total: subtotal - discount, discount, discount_code: o.birthday?.code, notes: o.notes, created_by: o.user_id,
         idempotency_key: o.idempotency_key, history: [{ status: o.status, at: new Date(), user_id: o.user_id }],
       }, tx);

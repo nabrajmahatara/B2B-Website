@@ -68,9 +68,9 @@ const storeSchema = new Schema({
   // How website customers can pay. Gateway secrets are encrypted (encryptSecret) and never leave the API.
   checkout: {
     cod: { type: Boolean, default: true },
-    esewa: { enabled: { type: Boolean, default: false }, product_code: { type: String, default: '' }, secret_enc: { type: String } },
-    khalti: { enabled: { type: Boolean, default: false }, secret_enc: { type: String } },
-    bank: { enabled: { type: Boolean, default: false }, bank_name: { type: String, default: '' }, account_name: { type: String, default: '' }, account_number: { type: String, default: '' }, note: { type: String, default: '' } },
+    esewa: { enabled: { type: Boolean, default: false }, product_code: { type: String, default: '' }, secret_enc: { type: String }, qr: { type: String, default: '' } },
+    khalti: { enabled: { type: Boolean, default: false }, secret_enc: { type: String }, qr: { type: String, default: '' } },
+    bank: { enabled: { type: Boolean, default: false }, bank_name: { type: String, default: '' }, account_name: { type: String, default: '' }, account_number: { type: String, default: '' }, note: { type: String, default: '' }, qr: { type: String, default: '' } },
   },
   // Birthday offer for logged-in website customers (see account.ts).
   birthday: { enabled: { type: Boolean, default: false }, code: { type: String, default: 'BIRTHDAY' }, percent: { type: Number, default: 10, min: 1, max: 50 } },
@@ -237,7 +237,8 @@ const orderSchema = tenantScoped(new Schema({
   order_type: { type: String, enum: ORDER_TYPES, default: 'delivery' },
   table: { type: String },
   payment_ref: { type: String }, // the gateway's reference for the latest online payment attempt
-  bank_reference: { type: String }, // what the customer says they wrote on their bank transfer
+  bank_reference: { type: String }, // what the customer says they wrote on their bank transfer (or QR payment)
+  qr_payment: { type: Boolean }, // eSewa/Khalti paid by scanning the store's QR: staff confirm it, like a bank transfer
   total: { type: Number, required: true, min: 0 }, // after the discount
   discount: { type: Number, default: 0, min: 0 },
   discount_code: { type: String },
@@ -499,8 +500,8 @@ export type Store = Stamps & {
   billing: { legal_name: string; pan: string; address: string }; storage_bytes: number;
   storefront_layout?: StorefrontLayout; order_types?: OrderType[];
   checkout?: {
-    cod: boolean; esewa: { enabled: boolean; product_code: string; secret_enc?: string }; khalti: { enabled: boolean; secret_enc?: string };
-    bank: { enabled: boolean; bank_name: string; account_name: string; account_number: string; note: string };
+    cod: boolean; esewa: { enabled: boolean; product_code: string; secret_enc?: string; qr?: string }; khalti: { enabled: boolean; secret_enc?: string; qr?: string };
+    bank: { enabled: boolean; bank_name: string; account_name: string; account_number: string; note: string; qr?: string };
   };
   birthday?: BirthdayOffer;
 };
@@ -560,7 +561,7 @@ export type Customer = Stamps & {
 export type Order = Stamps & {
   store_id: string; number: number; channel: 'web' | 'pos'; status: OrderStatus; customer_id?: string;
   contact?: { name?: string; phone?: string; email?: string; address?: string }; payment_method: string; total: number; notes: string;
-  order_type?: OrderType; table?: string; payment_ref?: string; bank_reference?: string; discount?: number; discount_code?: string;
+  order_type?: OrderType; table?: string; payment_ref?: string; bank_reference?: string; qr_payment?: boolean; discount?: number; discount_code?: string;
   created_by?: string; idempotency_key?: string; history: { status: string; at: Date; user_id?: string }[];
 };
 export type OrderItem = Stamps & {

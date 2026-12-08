@@ -9,7 +9,7 @@ import { button, goToGateway, lineKey, Stepper, useStore, wrap, type BankDetails
 
 type PublicOrder = {
   id: string; number: number; total: number; discount: number; discount_code: string; status: string; payment_method: CheckoutMethod; order_type: OrderType; table: string;
-  bank: BankDetails | null; items: { name: string; quantity: number; unit_price: number; line_total: number; note: string }[];
+  bank: BankDetails | null; qr: string | null; qr_payment: boolean; items: { name: string; quantity: number; unit_price: number; line_total: number; note: string }[];
 };
 const payLabel = (t: T, m: CheckoutMethod, type: OrderType) => (m === 'cod' && type !== 'delivery' ? t.pay_cod_takeaway : t[`pay_${m}`]);
 const choice = (on: boolean) => `flex cursor-pointer items-center gap-3 rounded-t border px-4 py-3 text-[15px] ${on ? 'border-t-accent ring-1 ring-t-accent' : 'border-t-border'}`;
@@ -34,7 +34,7 @@ export function CartPage() {
   const total = subtotal - discount;
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
 
-  async function submit(e: FormEvent) {
+  async function submit(e: FormEvent, paidByQr = false) {
     e.preventDefault();
     setBusy(true); setError(''); setErrors({});
     try {
@@ -43,7 +43,7 @@ export function CartPage() {
         method: 'POST', headers: { 'Idempotency-Key': key },
         body: JSON.stringify({
           items: cart.lines.map((l) => ({ variant_id: l.variant_id, quantity: l.quantity, note: l.note ?? '' })),
-          customer: { ...customer, address: orderType === 'delivery' ? customer.address : '' }, notes, order_type: orderType, table, payment_method: method, bank_reference,
+          customer: { ...customer, address: orderType === 'delivery' ? customer.address : '' }, notes, order_type: orderType, table, payment_method: method, bank_reference, paid_by_qr: paidByQr,
           discount_code: discount ? offer!.code : '',
         }),
       });
@@ -80,6 +80,7 @@ export function CartPage() {
     </label>
   );
   const online = method === 'esewa' || method === 'khalti';
+  const qr = store.checkout.qr?.[method];
   return (
     <div className={`${wrap} pt-10`}>
       <h1 className="font-t-heading text-4xl font-bold">{t.cart}</h1>
@@ -130,8 +131,15 @@ export function CartPage() {
             </div>
             {method === 'bank_transfer' && store.checkout.bank && (
               <div className="mt-4 space-y-3">
+                {qr && <QrBox src={qr} caption={t.scanToPay} />}
                 <Bank bank={store.checkout.bank} />
                 {field('bank_reference', t.bankRef, 'text', 'off', t.bankRefHint)}
+              </div>
+            )}
+            {online && qr && (
+              <div className="mt-4 space-y-3">
+                <QrBox src={qr} caption={t.scanOrButton} />
+                {field('bank_reference', t.qrRef, 'text', 'off', t.qrRefHint)}
               </div>
             )}
           </fieldset>
@@ -144,9 +152,36 @@ export function CartPage() {
           <button type="submit" disabled={busy} className={`${button} w-full`}>
             {busy ? t.placing : online ? `${t.payWithOnline} ${formatMoney(total, store.currency)} (${t[`pay_${method}`]})` : `${t.placeOrder}, ${formatMoney(total, store.currency)}`}
           </button>
+          {online && qr && (
+            // Alongside the gateway button, not instead of it: for customers who already paid by scanning.
+            <button type="button" disabled={busy} onClick={(e) => submit(e, true)} className="h-12 w-full rounded-t border border-t-text font-semibold disabled:opacity-60">{t.paidByQr}</button>
+          )}
         </form>
       </div>
     </div>
+  );
+}
+
+/** The store's scan-to-pay QR. */
+function QrBox({ src, caption }: { src: string; caption: string }) {
+  const { t } = useStore();
+  return (
+    <div className="flex items-center gap-4 rounded-t border border-t-border p-4 text-sm">
+      <img src={src} alt={t.qrCode} className="size-36 shrink-0 rounded-t bg-white object-contain p-1 ring-1 ring-t-border" />
+      <p className="font-medium">{caption}</p>
+    </div>
+  );
+}
+
+/** Copies the account number: typing a long number from a screen is error-prone. */
+function CopyButton({ text }: { text: string }) {
+  const { t } = useStore();
+  const [done, setDone] = useState(false);
+  return (
+    <button type="button" className="ml-2 text-xs font-medium underline underline-offset-2"
+      onClick={() => navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 2000); })}>
+      <span aria-live="polite">{done ? t.copied : t.copy}</span>
+    </button>
   );
 }
 
@@ -158,7 +193,7 @@ function Bank({ bank }: { bank: BankDetails }) {
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
         <dt className="text-t-soft">{t.bankName}</dt><dd>{bank.bank_name}</dd>
         <dt className="text-t-soft">{t.accountName}</dt><dd>{bank.account_name}</dd>
-        <dt className="text-t-soft">{t.accountNumber}</dt><dd className="font-semibold tabular-nums">{bank.account_number}</dd>
+        <dt className="text-t-soft">{t.accountNumber}</dt><dd className="font-semibold tabular-nums">{bank.account_number}<CopyButton text={bank.account_number} /></dd>
       </dl>
       <p className="mt-2 text-t-soft">{bank.note || t.useOrderNumber}</p>
     </div>
@@ -186,9 +221,11 @@ function Placed({ order }: { order: PublicOrder }) {
   const next = order.order_type === 'takeaway' ? t.readyTakeaway : order.order_type === 'dine_in' ? t.readyDineIn : t.weWillCall;
   return (
     <div className={`${wrap} max-w-xl pt-16 text-center`}>
-      <h1 className="font-t-heading text-3xl font-bold">{order.status === 'pending_payment' ? t.awaitingBank : t.thanks}</h1>
+      <h1 className="font-t-heading text-3xl font-bold">{order.status !== 'pending_payment' ? t.thanks : order.qr_payment ? t.awaitingQr : t.awaitingBank}</h1>
       <Summary order={order} />
+      {order.qr && <div className="mt-6 text-left"><QrBox src={order.qr} caption={order.bank ? t.scanToPay : t.qrWait} /></div>}
       {order.bank ? <div className="mt-6 text-left"><Bank bank={order.bank} /><p className="mt-3 text-sm text-t-soft">{t.bankWait}</p></div>
+        : order.qr_payment ? null
         : <p className="mt-4 text-t-soft">{next}{order.payment_method === 'cod' && order.order_type === 'delivery' ? ` ${t.cod}` : ''}</p>}
       <Link to={store.layout === 'menu' ? '/' : '/products'} className={`${button} mt-8`}>{t.continueShopping}</Link>
     </div>

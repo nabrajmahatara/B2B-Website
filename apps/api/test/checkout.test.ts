@@ -116,7 +116,7 @@ describe('payment settings', () => {
 
     const saved = await call('shop', 'put', '/api/v1/store/checkout', tokens.shop).send(settings({ esewa: { enabled: true, ...ESEWA } }));
     expect(saved.status).toBe(200);
-    expect(saved.body.esewa).toEqual({ enabled: true, product_code: 'EPAYTEST', has_secret: true });
+    expect(saved.body.esewa).toEqual({ enabled: true, product_code: 'EPAYTEST', has_secret: true, qr: '' });
     expect(saved.body.offered).toEqual(['cod', 'esewa']);
     expect(JSON.stringify(saved.body)).not.toContain(ESEWA.secret_key);
     const raw = (await models.Store.findById(ids.shop).lean())!;
@@ -222,5 +222,36 @@ describe('bank transfer', () => {
     expect(marked.body.status).toBe('paid');
     expect(await voided(res.body.id, 'grocer')).toEqual([false]);
     expect((await call('grocer', 'get', `/api/v1/storefront/orders/${res.body.id}`)).body.bank).toBeNull(); // paid: no need to show it
+  });
+});
+
+describe('scan-to-pay QR codes', () => {
+  it("shows each method's QR at checkout; an eSewa QR payment skips the gateway and waits for staff, like a bank transfer", async () => {
+    const qr = { esewa: 'https://example.com/esewa-qr.png', bank: `/uploads/stores/${ids.grocer}/01a2-bank-qr.webp` };
+    // Another store's upload is refused.
+    const foreign = await call('grocer', 'put', '/api/v1/store/checkout', tokens.grocer).send(settings({ esewa: { enabled: true, product_code: '', qr: `/uploads/stores/${ids.shop}/x.webp` } }));
+    expect(foreign.status).toBe(400);
+    const saved = await call('grocer', 'put', '/api/v1/store/checkout', tokens.grocer).send(settings({
+      esewa: { enabled: true, product_code: '', qr: qr.esewa }, // no keys: eSewa sandbox outside production
+      bank: { enabled: true, bank_name: 'Nabil Bank', account_name: 'Grocer Pvt Ltd', account_number: '0123456789', qr: qr.bank },
+    }));
+    expect(saved.status).toBe(200);
+    expect(saved.body).toMatchObject({ esewa: { qr: qr.esewa }, bank: { qr: qr.bank }, khalti: { qr: '' } });
+    expect((await call('grocer', 'get', '/api/v1/storefront')).body.store.checkout.qr).toEqual({ esewa: qr.esewa, bank_transfer: qr.bank });
+
+    const v = await product('grocer', 10);
+    const res = await checkout('grocer', { items: [{ variant_id: v, quantity: 1 }], payment_method: 'esewa', paid_by_qr: true, bank_reference: 'ESW-0042' });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ status: 'pending_payment', qr: qr.esewa, qr_payment: true });
+    expect(res.body.redirect).toBeUndefined(); // no gateway page
+    const saved2 = await order(res.body.id, 'grocer');
+    expect(saved2).toMatchObject({ qr_payment: true, bank_reference: 'ESW-0042' });
+    expect((await call('grocer', 'get', `/api/v1/orders/${res.body.id}`, tokens.grocer)).body).toMatchObject({ qr_payment: true, bank_reference: 'ESW-0042' });
+    expect((await call('grocer', 'post', `/api/v1/orders/${res.body.id}/status`, tokens.grocer).send({ status: 'paid' })).body.status).toBe('paid');
+
+    // The normal eSewa button still goes to the gateway; a QR payment needs the store to have that QR.
+    expect((await checkout('grocer', { items: [{ variant_id: v, quantity: 1 }], payment_method: 'esewa' })).body.redirect).toBeTruthy();
+    await call('grocer', 'put', '/api/v1/store/checkout', tokens.grocer).send(settings({ esewa: { enabled: true, product_code: '' } }));
+    expect((await checkout('grocer', { items: [{ variant_id: v, quantity: 1 }], payment_method: 'esewa', paid_by_qr: true })).status).toBe(400);
   });
 });

@@ -193,12 +193,15 @@ export const variantInputSchema = z.object({
   selling_price: money,
   low_stock_level: z.number().int().min(0).max(1e6).default(5),
 });
+/** A web image address, or one of this platform's own uploads (POST /uploads). */
+export const imageUrl = z.union([z.url({ protocol: /^https?$/ }), z.string().regex(/^\/uploads\/stores\/[\w-]+\/[\w-]+\.webp$/)]);
+
 export const productInputSchema = z.object({
   name: text(160, 1),
   description: text(5000).default(''),
   category: text(80).default(''),
   // A web address, or a path to an image uploaded to this platform's own disk storage.
-  images: z.array(z.union([z.url({ protocol: /^https?$/ }), z.string().regex(/^\/uploads\/stores\/[\w-]+\/[\w-]+\.webp$/)])).max(8).default([]),
+  images: z.array(imageUrl).max(8).default([]),
   online: z.boolean().default(true),
 });
 export const createProductSchema = productInputSchema.extend({
@@ -335,7 +338,8 @@ export const webOrderSchema = z.object({
   order_type: z.enum(ORDER_TYPES).default('delivery'),
   table: text(20).default(''),
   payment_method: z.enum(CHECKOUT_METHODS).default('cod'),
-  bank_reference: text(80).default(''),
+  bank_reference: text(80).default(''), // bank transfer or scanned-QR payment: the reference the customer wrote
+  paid_by_qr: z.boolean().default(false), // eSewa/Khalti paid by scanning the store's QR instead of the gateway page
   discount_code: z.string().trim().toUpperCase().max(20).default(''),
   notes: text(500).default(''),
 }).superRefine((o, ctx) => {
@@ -343,12 +347,15 @@ export const webOrderSchema = z.object({
   if (o.order_type === 'dine_in' && !o.table) ctx.addIssue({ code: 'custom', path: ['table'], message: 'Enter your table number' });
 });
 
+/** The store's own merchant or account QR, shown at checkout so customers can scan and pay; '' = none. */
+const qrImage = z.union([z.literal(''), imageUrl]).default('');
+
 // What a store offers at checkout. Secrets are write-only: the API stores them encrypted and never returns them.
 export const checkoutSettingsSchema = z.object({
   cod: z.boolean(),
-  esewa: z.object({ enabled: z.boolean(), product_code: text(60), secret_key: text(200).optional() }), // secret omitted = keep the saved one
-  khalti: z.object({ enabled: z.boolean(), secret_key: text(200).optional() }),
-  bank: z.object({ enabled: z.boolean(), bank_name: text(80), account_name: text(120), account_number: text(40), note: text(300).default('') }),
+  esewa: z.object({ enabled: z.boolean(), product_code: text(60), secret_key: text(200).optional(), qr: qrImage }), // secret omitted = keep the saved one
+  khalti: z.object({ enabled: z.boolean(), secret_key: text(200).optional(), qr: qrImage }),
+  bank: z.object({ enabled: z.boolean(), bank_name: text(80), account_name: text(120), account_number: text(40), note: text(300).default(''), qr: qrImage }),
 }).superRefine((c, ctx) => {
   if (c.bank.enabled && (!c.bank.bank_name || !c.bank.account_name || !c.bank.account_number)) ctx.addIssue({ code: 'custom', path: ['bank', 'account_number'], message: 'Enter the bank, account name and account number' });
 });

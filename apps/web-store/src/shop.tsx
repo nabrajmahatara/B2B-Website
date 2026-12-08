@@ -5,7 +5,7 @@ import type { CheckoutMethod, OrderType, StorefrontLayout } from '@platform/shar
 export type StoreInfo = {
   name: string; currency: string; default_locale: 'en' | 'ne'; about: string; contact: { email: string; phone: string; address: string };
   layout: StorefrontLayout; order_types: OrderType[];
-  checkout: { methods: CheckoutMethod[]; bank: BankDetails | null };
+  checkout: { methods: CheckoutMethod[]; bank: BankDetails | null; qr: Partial<Record<CheckoutMethod, string>> };
 };
 export type BankDetails = { bank_name: string; account_name: string; account_number: string; note: string };
 export type PublicVariant = { id: string; size?: string; color?: string; price: number; in_stock: boolean };
@@ -36,6 +36,9 @@ export const dict = {
     howPay: 'How do you want to pay?', pay_cod: 'Cash on delivery', pay_cod_takeaway: 'Pay at the counter', pay_esewa: 'eSewa', pay_khalti: 'Khalti', pay_bank_transfer: 'Bank transfer',
     payWithOnline: 'Pay', bankRef: 'Transfer reference (optional)', bankRefHint: 'If you have already paid, enter the reference from your bank.',
     bankDetails: 'Pay to this account', bankName: 'Bank', accountName: 'Account name', accountNumber: 'Account number',
+    scanToPay: 'Scan to pay, or use the details below.', scanOrButton: 'Scan with your app to pay now, or use the button below to pay on their page.', paidByQr: 'I have paid by scanning the QR',
+    qrRef: 'Transaction ID (optional)', qrRefHint: 'From your payment app, so the store can find your payment.', copy: 'Copy', copied: 'Copied',
+    awaitingQr: 'Order placed. The store will confirm your payment.', qrWait: 'Your items are kept for you for 2 days. The store confirms your order when it sees your payment.', qrCode: 'QR code',
     bankWait: 'Your items are kept for you for 2 days. The store confirms your order when the money arrives.',
     useOrderNumber: 'Write your order number as the remark.', toGateway: 'Taking you to', payNow: 'Pay now',
     checking: 'Checking your payment…', paidThanks: 'Thank you! Your payment is confirmed.', paymentPending: 'Your payment is not confirmed yet.',
@@ -75,6 +78,9 @@ export const dict = {
     howPay: 'कसरी भुक्तानी गर्नुहुन्छ?', pay_cod: 'डेलिभरीमा नगद', pay_cod_takeaway: 'काउन्टरमा तिर्ने', pay_esewa: 'इसेवा', pay_khalti: 'खल्ती', pay_bank_transfer: 'बैंक ट्रान्सफर',
     payWithOnline: 'तिर्नुहोस्', bankRef: 'ट्रान्सफर रेफरेन्स (ऐच्छिक)', bankRefHint: 'तिरिसक्नुभएको छ भने बैंकको रेफरेन्स लेख्नुहोस्।',
     bankDetails: 'यो खातामा तिर्नुहोस्', bankName: 'बैंक', accountName: 'खाताको नाम', accountNumber: 'खाता नम्बर',
+    scanToPay: 'स्क्यान गरेर तिर्नुहोस्, वा तलको विवरण प्रयोग गर्नुहोस्।', scanOrButton: 'आफ्नो एपले स्क्यान गरेर अहिल्यै तिर्नुहोस्, वा तलको बटन थिचेर उनीहरूको पेजमा तिर्नुहोस्।', paidByQr: 'मैले QR स्क्यान गरेर तिरेँ',
+    qrRef: 'ट्रान्ज्याक्सन आईडी (ऐच्छिक)', qrRefHint: 'तपाईंको भुक्तानी एपबाट, ताकि पसलले भुक्तानी भेटाओस्।', copy: 'कपी', copied: 'कपी भयो',
+    awaitingQr: 'अर्डर भयो। पसलले तपाईंको भुक्तानी पक्का गर्नेछ।', qrWait: 'तपाईंका सामान २ दिनसम्म राखिन्छन्। भुक्तानी देखेपछि पसलले अर्डर पक्का गर्छ।', qrCode: 'QR कोड',
     bankWait: 'तपाईंका सामान २ दिनसम्म राखिन्छ। पैसा आएपछि पसलले अर्डर पक्का गर्छ।',
     useOrderNumber: 'कैफियतमा आफ्नो अर्डर नम्बर लेख्नुहोस्।', toGateway: 'भुक्तानीका लागि जाँदै', payNow: 'अहिले तिर्नुहोस्',
     checking: 'भुक्तानी जाँच्दै…', paidThanks: 'धन्यवाद! तपाईंको भुक्तानी पक्का भयो।', paymentPending: 'भुक्तानी अझै पक्का भएको छैन।',

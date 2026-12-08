@@ -42,13 +42,16 @@ Every collection becomes a table with the same name. `_id` becomes `id`. Nested 
 | `checkout.esewa.enabled` | `checkout_esewa_enabled` | TINYINT(1) | yes |
 | `checkout.esewa.product_code` | `checkout_esewa_product_code` | VARCHAR(255) | yes |
 | `checkout.esewa.secret_enc` | `checkout_esewa_secret_enc` | VARCHAR(255) | yes |
+| `checkout.esewa.qr` | `checkout_esewa_qr` | VARCHAR(255) | yes |
 | `checkout.khalti.enabled` | `checkout_khalti_enabled` | TINYINT(1) | yes |
 | `checkout.khalti.secret_enc` | `checkout_khalti_secret_enc` | VARCHAR(255) | yes |
+| `checkout.khalti.qr` | `checkout_khalti_qr` | VARCHAR(255) | yes |
 | `checkout.bank.enabled` | `checkout_bank_enabled` | TINYINT(1) | yes |
 | `checkout.bank.bank_name` | `checkout_bank_bank_name` | VARCHAR(255) | yes |
 | `checkout.bank.account_name` | `checkout_bank_account_name` | VARCHAR(255) | yes |
 | `checkout.bank.account_number` | `checkout_bank_account_number` | VARCHAR(255) | yes |
 | `checkout.bank.note` | `checkout_bank_note` | VARCHAR(255) | yes |
+| `checkout.bank.qr` | `checkout_bank_qr` | VARCHAR(255) | yes |
 | `birthday.enabled` | `birthday_enabled` | TINYINT(1) | yes |
 | `birthday.code` | `birthday_code` | VARCHAR(255) | yes |
 | `birthday.percent` | `birthday_percent` | BIGINT | yes |
@@ -279,6 +282,7 @@ Indexes: UNIQUE KEY store_id_phone_0 (store_id, phone); UNIQUE KEY store_id_emai
 | `table` | `table` | VARCHAR(255) | yes |
 | `payment_ref` | `payment_ref` | VARCHAR(255) | yes |
 | `bank_reference` | `bank_reference` | VARCHAR(255) | yes |
+| `qr_payment` | `qr_payment` | TINYINT(1) | yes |
 | `total` | `total` | BIGINT | no |
 | `discount` | `discount` | BIGINT | yes |
 | `discount_code` | `discount_code` | VARCHAR(255) | yes |

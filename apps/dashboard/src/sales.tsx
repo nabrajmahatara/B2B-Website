@@ -13,7 +13,7 @@ type Order = {
   id: string; number: number; channel: 'web' | 'pos'; status: OrderStatus; total: number; discount?: number; discount_code?: string; payment_method: string; notes: string; created_at: string;
   contact?: { name?: string; phone?: string; email?: string; address?: string }; customer?: Customer | null; customer_id?: string;
   items?: OrderItem[]; history?: { status: string; at: string }[];
-  order_type?: 'delivery' | 'takeaway' | 'dine_in'; table?: string; bank_reference?: string;
+  order_type?: 'delivery' | 'takeaway' | 'dine_in'; table?: string; bank_reference?: string; qr_payment?: boolean;
 };
 
 export const errMsg = (e: unknown) => (e instanceof ApiError ? e.message : e ? 'Could not reach the server' : '');
@@ -317,6 +317,8 @@ export function OrderDetail() {
             <p className="mt-4 border-l-2 border-line pl-3 text-sm text-ink/70 print:hidden">
               {o.payment_method === 'bank_transfer'
                 ? `Waiting for a bank transfer${o.bank_reference ? ` (customer's reference: ${o.bank_reference})` : ''}. Press Payment received once it shows in your account.`
+                : o.qr_payment
+                ? `The customer chose to pay by scanning your ${payLabel(o.payment_method)} QR${o.bank_reference ? ` (their reference: ${o.bank_reference})` : ''}. Check your ${payLabel(o.payment_method)} app and press Payment received once the money is there. Unpaid, it is cancelled after two days.`
                 : `Waiting for ${payLabel(o.payment_method)} to confirm the payment. This updates by itself; the order is cancelled and restocked if it is never paid.`}
             </p>
           )}
@@ -334,10 +336,10 @@ export function OrderDetail() {
         <div className="space-y-4">
           <Card className="space-y-1 p-4 text-sm">
             <p className="font-medium">{o.channel === 'web' ? 'Website order' : 'In-shop sale'}</p>
-            <p>Payment method: <span className="font-medium">{o.payment_method === 'cod' && o.order_type && o.order_type !== 'delivery' ? 'Pay at the counter' : payLabel(o.payment_method)}</span></p>
+            <p>Payment method: <span className="font-medium">{o.payment_method === 'cod' && o.order_type && o.order_type !== 'delivery' ? 'Pay at the counter' : `${payLabel(o.payment_method)}${o.qr_payment ? ' (scanned QR)' : ''}`}</span></p>
             <p>Payment status: <span className="font-medium">{paymentStatus(o)}</span></p>
             {o.channel === 'web' && o.order_type && <p className="font-medium">{ORDER_TYPE_LABEL[o.order_type]}{o.table ? `, table ${o.table}` : ''}</p>}
-            {o.bank_reference && <p>Transfer reference: {o.bank_reference}</p>}
+            {o.bank_reference && <p>{o.qr_payment ? 'Payment reference' : 'Transfer reference'}: {o.bank_reference}</p>}
             {o.contact?.name && <p>{o.contact.name}</p>}
             {o.contact?.phone && <p><a className="underline" href={`tel:${o.contact.phone}`}>{o.contact.phone}</a></p>}
             {o.contact?.email && <p>{o.contact.email}</p>}

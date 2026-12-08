@@ -1651,6 +1651,10 @@
                     "minLength": 0,
                     "maxLength": 80
                   },
+                  "paid_by_qr": {
+                    "default": false,
+                    "type": "boolean"
+                  },
                   "discount_code": {
                     "default": "",
                     "type": "string",
@@ -2456,6 +2460,27 @@
                         "type": "string",
                         "minLength": 0,
                         "maxLength": 200
+                      },
+                      "qr": {
+                        "default": "",
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "const": ""
+                          },
+                          {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "uri"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\/uploads\\/stores\\/[\\w-]+\\/[\\w-]+\\.webp$"
+                              }
+                            ]
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -2473,6 +2498,27 @@
                         "type": "string",
                         "minLength": 0,
                         "maxLength": 200
+                      },
+                      "qr": {
+                        "default": "",
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "const": ""
+                          },
+                          {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "uri"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\/uploads\\/stores\\/[\\w-]+\\/[\\w-]+\\.webp$"
+                              }
+                            ]
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -2505,6 +2551,27 @@
                         "type": "string",
                         "minLength": 0,
                         "maxLength": 300
+                      },
+                      "qr": {
+                        "default": "",
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "const": ""
+                          },
+                          {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "uri"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\/uploads\\/stores\\/[\\w-]+\\/[\\w-]+\\.webp$"
+                              }
+                            ]
+                          }
+                        ]
                       }
                     },
                     "required": [
